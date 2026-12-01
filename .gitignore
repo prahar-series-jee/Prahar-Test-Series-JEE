@@ -1,0 +1,4 @@
+﻿__pycache__/
+*.pyc
+manim_temp/
+.streamlit/secrets.toml
