@@ -11,9 +11,9 @@ from PIL import Image, ImageDraw
 from google.genai import types
 
 try:
-    from moviepy import VideoFileClip, AudioFileClip
+    from moviepy import ImageClip, AudioFileClip, concatenate_videoclips
 except ImportError:
-    from moviepy.editor import VideoFileClip, AudioFileClip
+    from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
 
 VOICE_MAP = {
     "English (Indian)": "en-IN-PrabhatNeural",
@@ -26,22 +26,16 @@ VOICE_MAP = {
     "Indian Sign Language (ISL) — Deaf Accessibility": "en-IN-PrabhatNeural",
 }
 
-ISL_HANDSHAPES = {
+ISL_SHAPES = {
     "A": (1, 0, 0, 0, 0, True, -12), "B": (0, 1, 1, 1, 1, False, -20), "C": (1, 1, 1, 1, 1, False, -10),
     "D": (0, 1, 0, 0, 0, True, -22), "E": (0, 0, 0, 0, 0, True, -8), "F": (1, 0, 1, 1, 1, True, -16),
     "G": (1, 1, 0, 0, 0, False, -6), "H": (0, 1, 1, 0, 0, True, -14), "I": (0, 0, 0, 0, 1, True, -18),
-    "J": (0, 0, 0, 0, 1, False, -4), "K": (1, 1, 1, 0, 0, True, -20), "L": (1, 1, 0, 0, 0, False, -18),
-    "M": (0, 1, 1, 1, 0, True, -10), "N": (0, 1, 1, 0, 0, True, -10), "O": (1, 1, 1, 1, 1, True, -15),
-    "P": (1, 1, 0, 0, 0, True, -5), "Q": (1, 1, 0, 0, 0, True, -5), "R": (0, 1, 1, 0, 0, True, -18),
-    "S": (0, 0, 0, 0, 0, True, -12), "T": (1, 0, 0, 0, 0, True, -14), "U": (0, 1, 1, 0, 0, False, -22),
-    "V": (0, 1, 1, 0, 0, False, -22), "W": (0, 1, 1, 1, 0, False, -22), "X": (0, 1, 0, 0, 0, True, -12),
-    "Y": (1, 0, 0, 0, 1, False, -16), "Z": (0, 1, 0, 0, 0, False, -8), "0": (1, 1, 1, 1, 1, True, -15),
-    "1": (0, 1, 0, 0, 0, False, -22), "2": (0, 1, 1, 0, 0, False, -22), "3": (1, 1, 1, 0, 0, False, -22),
-    "4": (0, 1, 1, 1, 1, False, -22), "5": (1, 1, 1, 1, 1, False, -22),
+    "K": (1, 1, 1, 0, 0, True, -20), "L": (1, 1, 0, 0, 0, False, -18), "M": (0, 1, 1, 1, 0, True, -10),
+    "N": (0, 1, 1, 0, 0, True, -10), "O": (1, 1, 1, 1, 1, True, -15), "R": (0, 1, 1, 0, 0, True, -18),
+    "S": (0, 0, 0, 0, 0, True, -12), "U": (0, 1, 1, 0, 0, False, -22), "V": (0, 1, 1, 0, 0, False, -22),
+    "W": (0, 1, 1, 1, 0, False, -22), "Y": (1, 0, 0, 0, 1, False, -16), "1": (0, 1, 0, 0, 0, False, -22),
+    "2": (0, 1, 1, 0, 0, False, -22), "3": (1, 1, 1, 0, 0, False, -22), "5": (1, 1, 1, 1, 1, False, -22),
 }
-
-_CACHED_FACULTY_IMG = None
-_CACHED_ISL_WOMAN_IMG = None
 
 
 def cleanup_old_temp_files(max_age_sec: int = 1800):
@@ -57,45 +51,6 @@ def cleanup_old_temp_files(max_age_sec: int = 1800):
             pass
 
 
-def get_faculty_sprite():
-    global _CACHED_FACULTY_IMG
-    if not os.path.exists("faculty_standing.png"):
-        return None
-    if _CACHED_FACULTY_IMG is None:
-        _CACHED_FACULTY_IMG = Image.open("faculty_standing.png").convert("RGBA")
-    img_copy = _CACHED_FACULTY_IMG.copy()
-    img_copy.thumbnail((210, 310))
-    return img_copy
-
-
-def get_isl_woman_sprite():
-    global _CACHED_ISL_WOMAN_IMG
-    if not os.path.exists("isl_woman.png"):
-        return None
-    if _CACHED_ISL_WOMAN_IMG is None:
-        _CACHED_ISL_WOMAN_IMG = Image.open("isl_woman.png").convert("RGBA")
-    img_copy = _CACHED_ISL_WOMAN_IMG.copy()
-    img_copy.thumbnail((215, 290))
-    return img_copy
-
-
-def get_available_models(client):
-    preferred = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro"]
-    discovered = []
-    try:
-        for m in client.models.list():
-            name = m.name.replace("models/", "")
-            if "gemini" in name and "flash" in name and "embedding" not in name:
-                discovered.append(name)
-    except Exception:
-        pass
-    ordered = [m for m in preferred if not discovered or m in discovered]
-    for d in discovered:
-        if d not in ordered:
-            ordered.append(d)
-    return ordered if ordered else ["gemini-2.5-flash"]
-
-
 def generate_localized_teaching_plan(client, question_data: dict, language_choice: str) -> dict:
     if language_choice == "English (Indian)" and question_data.get("faculty_concept_note"):
         return {
@@ -106,22 +61,19 @@ def generate_localized_teaching_plan(client, question_data: dict, language_choic
     is_isl = "ISL" in language_choice
     prompt = (
         f"You are a senior Mission JEET Faculty teaching a JEE aspirant in {language_choice}. "
-        f"Question: {question_data['question_text'][:300]}. "
-        f"Steps: {question_data['step_by_step_solution']}. "
-        "Return compact JSON with 3 keys: 'concept_title' (short English title), "
-        f"'concept_teaching' (2 concise sentences teaching the concept first in {language_choice}), "
-        f"'solution_steps' (list of concise step explanations in {language_choice}). "
-        + ("Use clear Indian Sign Language (ISL) visual gloss order with uppercase STEM sign words. " if is_isl else "")
+        f"Question: {question_data['question_text'][:300]}. Steps: {question_data['step_by_step_solution']}. "
+        "Return compact JSON with keys: 'concept_title', 'concept_teaching', 'solution_steps'. "
+        + ("Use clear ISL gloss with uppercase STEM sign words. " if is_isl else "")
         + "Output ONLY valid JSON."
     )
-    for model_name in get_available_models(client):
+    for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
         try:
-            response = client.models.generate_content(
+            resp = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
                 config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.2),
             )
-            return json.loads(response.text)
+            return json.loads(resp.text)
         except Exception:
             continue
     return {
@@ -133,7 +85,6 @@ def generate_localized_teaching_plan(client, question_data: dict, language_choic
 
 def create_voiceover_audio(script_text: str, file_tag: str, language_choice: str, q_num: int = 1) -> str:
     os.makedirs("manim_temp", exist_ok=True)
-    os.makedirs("faculty_voices", exist_ok=True)
     for ext in ("mp3", "wav", "m4a"):
         custom_voice = os.path.join("faculty_voices", f"q{q_num}.{ext}")
         if os.path.exists(custom_voice) and os.path.getsize(custom_voice) > 500:
@@ -149,47 +100,36 @@ def create_voiceover_audio(script_text: str, file_tag: str, language_choice: str
     return mp3_path
 
 
-def draw_articulated_hand(draw: ImageDraw.Draw, cx: int, cy: int, char: str, mirror: bool = False):
-    profile = ISL_HANDSHAPES.get(char.upper(), (1, 1, 1, 1, 1, False, -10))
-    thumb_ext, idx_ext, mid_ext, ring_ext, pinky_ext, two_hand, _ = profile
-    skin = (238, 186, 134)
-    outline = (135, 82, 38)
+def draw_hand(draw: ImageDraw.Draw, cx: int, cy: int, char: str, mirror: bool = False):
+    t_ext, i_ext, m_ext, r_ext, p_ext, two_hand, _ = ISL_SHAPES.get(char.upper(), (1, 1, 1, 1, 1, True, -12))
+    skin, outline = (238, 186, 134), (135, 82, 38)
     draw.rounded_rectangle((cx - 13, cy - 9, cx + 13, cy + 14), radius=5, fill=skin, outline=outline, width=2)
-    finger_specs = [(-10, idx_ext, 19), (-3, mid_ext, 23), (4, ring_ext, 20), (10, pinky_ext, 16)]
+    specs = [(-10, i_ext, 19), (-3, m_ext, 23), (4, r_ext, 20), (10, p_ext, 16)]
     if mirror:
-        finger_specs = [(-fx, ext, length) for fx, ext, length in finger_specs]
-    for fx, is_open, full_len in finger_specs:
+        specs = [(-fx, ext, ln) for fx, ext, ln in specs]
+    for fx, is_open, ln in specs:
         if is_open:
-            draw.rounded_rectangle((cx + fx - 3, cy - 9 - full_len, cx + fx + 3, cy - 7), radius=2, fill=skin, outline=outline, width=1)
+            draw.rounded_rectangle((cx + fx - 3, cy - 9 - ln, cx + fx + 3, cy - 7), radius=2, fill=skin, outline=outline, width=1)
         else:
             draw.ellipse((cx + fx - 3, cy - 11, cx + fx + 3, cy - 3), fill=skin, outline=outline, width=1)
-    t_dir = 1 if mirror else -1
-    if thumb_ext:
-        draw.line((cx + t_dir * 12, cy + 4, cx + t_dir * 23, cy - 6), fill=skin, width=5)
-    else:
-        draw.line((cx + t_dir * 11, cy + 3, cx + t_dir * 3, cy + 1), fill=skin, width=5)
+    td = 1 if mirror else -1
+    if t_ext:
+        draw.line((cx + td * 12, cy + 4, cx + td * 23, cy - 6), fill=skin, width=5)
     return two_hand
 
 
-def draw_woman_isl_interpreter(img: Image.Image, draw: ImageDraw.Draw, frame_idx: int, active_word: str):
+def draw_woman_isl(img: Image.Image, draw: ImageDraw.Draw, frame_idx: int, active_word: str):
     draw.rectangle((602, 58, 838, 425), fill=(15, 23, 42), outline=(74, 222, 128), width=2)
     draw.text((614, 65), "ISL WOMAN INTERPRETER", fill=(74, 222, 128))
-
-    clean_word = re.sub(r"[^A-Za-z0-9]", "", active_word).upper() or "CONCEPT"
-    active_char = clean_word[(frame_idx // 2) % len(clean_word)]
-    profile = ISL_HANDSHAPES.get(active_char, (1, 1, 1, 1, 1, True, -12))
-    _, _, _, _, _, two_hand, arm_y_shift = profile
-
+    clean_w = re.sub(r"[^A-Za-z0-9]", "", active_word).upper() or "CONCEPT"
+    ch = clean_w[(frame_idx // 2) % len(clean_w)]
+    _, _, _, _, _, two_hand, y_shift = ISL_SHAPES.get(ch, (1, 1, 1, 1, 1, True, -12))
     t = frame_idx * 0.55
-    wave_x = int(16 * math.sin(t))
-    wave_y = int(11 * math.cos(t)) + arm_y_shift
-    cx = 720
-
-    woman_sprite = get_isl_woman_sprite()
-    if woman_sprite is not None:
-        wx = 612 + (215 - woman_sprite.width) // 2
-        wy = 352 - woman_sprite.height
-        img.paste(woman_sprite, (wx, wy), woman_sprite)
+    wx, wy, cx = int(16 * math.sin(t)), int(11 * math.cos(t)) + y_shift, 720
+    if os.path.exists("isl_woman.png"):
+        sp = Image.open("isl_woman.png").convert("RGBA")
+        sp.thumbnail((215, 290))
+        img.paste(sp, (612 + (215 - sp.width) // 2, 352 - sp.height), sp)
     else:
         draw.ellipse((cx - 32, 92, cx + 32, 178), fill=(24, 20, 20))
         draw.ellipse((cx - 16, 82, cx + 16, 106), fill=(24, 20, 20))
@@ -199,18 +139,54 @@ def draw_woman_isl_interpreter(img: Image.Image, draw: ImageDraw.Draw, frame_idx
         draw.ellipse((cx - 24, 98, cx + 24, 158), fill=(238, 186, 134), outline=(180, 125, 75), width=2)
         draw.pieslice((cx - 26, 94, cx + 26, 128), start=180, end=360, fill=(24, 20, 20))
         draw.ellipse((cx - 2, 113, cx + 2, 117), fill=(220, 38, 38))
-        brow_y = 117 if (frame_idx // 2) % 2 == 0 else 114
-        draw.line((cx - 15, brow_y, cx - 5, brow_y - 1), fill=(24, 20, 20), width=2)
-        draw.line((cx + 5, brow_y - 1, cx + 15, brow_y), fill=(24, 20, 20), width=2)
+        by = 117 if (frame_idx // 2) % 2 == 0 else 114
+        draw.line((cx - 15, by, cx - 5, by - 1), fill=(24, 20, 20), width=2)
+        draw.line((cx + 5, by - 1, cx + 15, by), fill=(24, 20, 20), width=2)
         draw.ellipse((cx - 12, 122, cx - 7, 127), fill=(15, 23, 42))
         draw.ellipse((cx + 7, 122, cx + 12, 127), fill=(15, 23, 42))
         draw.arc((cx - 8, 136, cx + 8, 148), start=15, end=165, fill=(165, 42, 42), width=2)
+    lx, ly = cx - 24 + wx, 238 + wy
+    rx, ry = cx + 24 - wx, 238 + (wy if two_hand else -wy // 2)
+    draw.line([(cx - 44, 184), (cx - 64, 240 + wy // 2), (lx, ly)], fill=(17, 24, 39), width=12)
+    draw.line([(cx + 44, 184), (cx + 64, 240 - wy // 2), (rx, ry)], fill=(17, 24, 39), width=12)
+    draw_hand(draw, lx, ly, ch, mirror=False)
+    draw_hand(draw, rx, ry, ch if two_hand else "B", mirror=True)
+    draw.rectangle((610, 354, 830, 418), fill=(11, 19, 43), outline=(212, 175, 55), width=1)
+    draw.text((618, 362), f"SIGNING: {clean_w[:12]}", fill=(74, 222, 128))
+    draw.text((618, 386), f"ISL Handshape: [{ch}]", fill=(212, 175, 55))
 
-    lx = cx - 24 + wave_x
-    ly = 238 + wave_y
-    rx = cx + 24 - wave_x
-    ry = 238 + (wave_y if two_hand else -wave_y // 2)
-    draw.line([(cx - 44, 184), (cx - 64, 240 + wave_y // 2), (lx, ly)], fill=(17, 24, 39), width=12)
-    draw.line([(cx + 44, 184), (cx + 64, 240 - wave_y // 2), (rx, ry)], fill=(17, 24, 39), width=12)
 
-    draw_articulated_hand(draw, lx, ly, active_char, mirror=False)
+def draw_faculty_panel(img: Image.Image, draw: ImageDraw.Draw, frame_idx: int, is_isl: bool, active_word: str):
+    if is_isl:
+        draw_woman_isl(img, draw, frame_idx, active_word)
+        return
+    draw.rectangle((602, 58, 838, 425), fill=(18, 26, 48), outline=(212, 175, 55), width=2)
+    draw.text((628, 66), "MISSION JEET FACULTY", fill=(212, 175, 55))
+    if os.path.exists("faculty_standing.png"):
+        sp = Image.open("faculty_standing.png").convert("RGBA")
+        sp.thumbnail((210, 310))
+        img.paste(sp, (615 + (210 - sp.width) // 2, 415 - sp.height), sp)
+    else:
+        cx = 720
+        draw.rectangle((cx - 24, 315, cx - 4, 408), fill=(15, 23, 42))
+        draw.rectangle((cx + 4, 315, cx + 24, 408), fill=(15, 23, 42))
+        draw.polygon([(cx - 42, 185), (cx + 42, 185), (cx + 34, 318), (cx - 34, 318)], fill=(30, 58, 138), outline=(212, 175, 55))
+        draw.ellipse((cx - 28, 112, cx + 28, 174), fill=(241, 194, 125), outline=(212, 175, 55), width=2)
+
+
+def generate_manim_video(client, question_data: dict, q_num: int, language_choice: str = "English (Indian)", test_slug: str = "") -> str:
+    cleanup_old_temp_files()
+    os.makedirs("manim_temp", exist_ok=True)
+    is_isl = "ISL" in language_choice
+    if is_isl and test_slug:
+        real_isl = os.path.join("isl_videos", test_slug, f"q{q_num}.mp4")
+        if os.path.exists(real_isl):
+            return os.path.abspath(real_isl)
+    lang_slug = re.sub(r"[^a-zA-Z0-9]", "", language_choice)[:10]
+    file_tag = f"q{q_num}_{lang_slug}"
+    plan = generate_localized_teaching_plan(client, question_data, language_choice)
+    c_title = plan.get("concept_title", "Core JEE Concept")
+    c_text = plan.get("concept_teaching", "")
+    steps = plan.get("solution_steps", question_data.get("step_by_step_solution", []))
+    audio_path = create_voiceover_audio(f"{c_text} Now let us solve the question. " + " ".join(steps), file_tag, language_choice, q_num=q_num)
+    aud = AudioFileClip(audio_path)
