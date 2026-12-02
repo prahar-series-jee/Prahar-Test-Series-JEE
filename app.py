@@ -3,32 +3,12 @@ import re
 import html
 import time
 import uuid
-import sqlite3
 import streamlit as st
-
-try:
-    import database as db
-except Exception:
-    db = None
-
-try:
-    from manim_engine import VOICE_MAP
-except Exception:
-    VOICE_MAP = {
-        "English (Indian)": "en-IN-PrabhatNeural",
-        "Hindi (हिन्दी)": "hi-IN-MadhurNeural",
-        "Hinglish (Hindi + English)": "hi-IN-MadhurNeural",
-        "Bengali (বাংলা)": "bn-IN-BashkarNeural",
-        "Tamil (தமிழ்)": "ta-IN-ValluvarNeural",
-        "Telugu (తెలుగు)": "te-IN-MohanNeural",
-        "Marathi (मराठी)": "mr-IN-ManoharNeural",
-        "Indian Sign Language (ISL) — Deaf Accessibility": "en-IN-PrabhatNeural",
-    }
-
+import database as db
 import ui_tabs
+from manim_engine import VOICE_MAP
 
-if db and hasattr(db, "init_db"):
-    db.init_db()
+db.init_db()
 os.makedirs("knowledge_base", exist_ok=True)
 
 st.set_page_config(
@@ -72,12 +52,9 @@ if theme_choice == "Light Mode":
             --secondary-background-color: #F1F5F9;
             --text-color: #0F172A;
         }
-        .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stHeader"] {
             background-color: #FFFFFF !important;
             color: #0F172A !important;
-        }
-        [data-testid="stHeader"] {
-            background-color: #FFFFFF !important;
         }
         [data-testid="stSidebar"], [data-testid="stSidebar"] > div {
             background-color: #F1F5F9 !important;
@@ -179,7 +156,7 @@ def render_test_tab():
     if not render_bot_shield_check():
         return
 
-    saved_tests = db.get_saved_test_names() if db else []
+    saved_tests = db.get_saved_test_names()
     if not saved_tests:
         st.info("No tests published yet. Click the **🔒 Faculty / Admin Studio** tab on the right to build your first JEE test paper.")
         return
@@ -274,3 +251,20 @@ def render_test_tab():
             is_rev = i in st.session_state.marked_review
             is_ans = i in st.session_state.user_answers
             label = f"🟣 {i+1}" if is_rev else (f"🟢 {i+1}" if is_ans else f"⚪ {i+1}")
+            if p_cols[i % 4].button(label, key=f"pal_{test_slug}_{i}", use_container_width=True):
+                st.session_state.current_q = i
+                st.rerun()
+
+        p_box.divider()
+        if p_box.button("🏁 Final Submit Entire Exam", type="primary", use_container_width=True):
+            st.session_state.submitted = True
+            st.rerun()
+        return
+
+    total_s = math_s = phys_s = chem_s = attempted = correct_cnt = 0
+    for idx, q in enumerate(questions):
+        u_ans = st.session_state.user_answers.get(idx, -1)
+        c_ans = q["correct_option_index"]
+        if u_ans != -1:
+            attempted += 1
+            pts = 4 if u_ans == c_ans else -1
