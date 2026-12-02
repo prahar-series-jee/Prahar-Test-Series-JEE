@@ -8,7 +8,7 @@ import textwrap
 import streamlit as st
 from PIL import Image as PILImage
 from pypdf import PdfReader
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from google import genai
 from google.genai import types
 import matplotlib.pyplot as plt
@@ -34,9 +34,9 @@ def slice_faculty_discussion_video(full_video_path: str, test_slug: str, timesta
     max_dur = full_clip.duration
     saved_count = 0
     for q_num, (start_s, end_s) in timestamp_map.items():
-        s_clamped = max(0.0, min(float(start_s), max_dur - 1.0))
-        e_clamped = max(s_clamped + 1.0, min(float(end_s), max_dur))
-        sub = full_clip.subclipped(s_clamped, e_clamped) if hasattr(full_clip, "subclipped") else full_clip.subclip(s_clamped, e_clamped)
+        s_c = max(0.0, min(float(start_s), max_dur - 1.0))
+        e_c = max(s_c + 1.0, min(float(end_s), max_dur))
+        sub = full_clip.subclipped(s_c, e_c) if hasattr(full_clip, "subclipped") else full_clip.subclip(s_c, e_c)
         out_file = os.path.join(out_dir, f"q{q_num}.mp4")
         sub.write_videofile(out_file, codec="libx264", audio_codec="aac", preset="ultrafast", logger=None)
         sub.close()
@@ -70,7 +70,7 @@ def validate_safe_pdf(uploaded_pdf, max_mb: int = 15) -> bytes:
         raise ValueError(f"PDF '{uploaded_pdf.name}' exceeds {max_mb} MB limit.")
     data = uploaded_pdf.getvalue()
     if not data.startswith(b"%PDF-"):
-        raise ValueError(f"Security Block: '{uploaded_pdf.name}' is not a genuine PDF file.")
+        raise ValueError(f"Security Block: '{uploaded_pdf.name}' is not a genuine PDF.")
     return data
 
 
@@ -92,38 +92,25 @@ class JEETestPaper(BaseModel):
 
 def load_permanent_knowledge_base(max_chars=12000):
     pdf_files = glob.glob("knowledge_base/*.pdf")
-    combined_text = ""
+    combined = ""
     for path in pdf_files:
         try:
             reader = PdfReader(path)
             for page in reader.pages:
-                text = page.extract_text()
-                if text:
-                    combined_text += f"\n--- Source: {os.path.basename(path)} ---\n" + text
-                if len(combined_text) >= max_chars:
-                    return combined_text[:max_chars], len(pdf_files)
+                txt = page.extract_text()
+                if txt:
+                    combined += f"\n--- Source: {os.path.basename(path)} ---\n" + txt
+                if len(combined) >= max_chars:
+                    return combined[:max_chars], len(pdf_files)
         except Exception:
             continue
-    return combined_text, len(pdf_files)
+    return combined, len(pdf_files)
 
 
 def get_available_models(client):
     if "cached_models" in st.session_state:
         return st.session_state.cached_models
-    preferred = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro"]
-    discovered = []
-    try:
-        for m in client.models.list():
-            name = m.name.replace("models/", "")
-            if "gemini" in name and "embedding" not in name and "imagen" not in name and "veo" not in name:
-                discovered.append(name)
-    except Exception:
-        pass
-    ordered = [m for m in preferred if not discovered or m in discovered]
-    for d in discovered:
-        if d not in ordered and ("flash" in d or "pro" in d):
-            ordered.append(d)
-    res = ordered if ordered else ["gemini-2.5-flash"]
+    res = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-pro"]
     st.session_state.cached_models = res
     return res
 
@@ -137,12 +124,12 @@ def generate_strict_jee_test(client, exam_level, num_q, syllabus, kb_text):
     )
     for model_name in get_available_models(client):
         try:
-            response = client.models.generate_content(
+            resp = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
                 config=types.GenerateContentConfig(response_mime_type="application/json", response_schema=JEETestPaper, temperature=0.6),
             )
-            return json.loads(response.text)["questions"]
+            return json.loads(resp.text)["questions"]
         except Exception:
             continue
     raise RuntimeError("Gemini models temporarily busy. Try again in 15 seconds.")
@@ -226,3 +213,14 @@ def get_vault_challenge_questions():
 
 def render_doubt_portal_tab(api_key, user_key, selected_language):
     st.subheader("🤖 Mission JEET AI Doubt Portal (100% Free — No Signup Required)")
+    used_today, is_unlocked = get_doubt_status(user_key)
+    remaining = max(0, 10 - used_today)
+    c1, c2 = st.columns(2)
+    if is_unlocked:
+        c1.success("🔓 **AI Doubt Vault UNLOCKED Today!** Unlimited JEE Doubt Solutions Active.")
+    else:
+        c1.info(f"📊 Daily Free Doubt Quota: **{used_today} / 10 Used** ({remaining} remaining today)")
+    c2.caption(f"Language: **{selected_language}** • Resets automatically every 24 hours")
+
+    if used_today >= 10 and not is_unlocked:
+        st.warning("🔒 You have completed your **10 Free AI Doubt Solutions** for today!")
