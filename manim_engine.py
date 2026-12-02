@@ -10,11 +10,6 @@ import edge_tts
 from PIL import Image, ImageDraw
 from google.genai import types
 
-try:
-    from moviepy import ImageClip, AudioFileClip, concatenate_videoclips
-except ImportError:
-    from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
-
 VOICE_MAP = {
     "English (Indian)": "en-IN-PrabhatNeural",
     "Hindi (हिन्दी)": "hi-IN-MadhurNeural",
@@ -98,6 +93,24 @@ def create_voiceover_audio(script_text: str, file_tag: str, language_choice: str
 
     asyncio.run(_tts())
     return mp3_path
+
+
+def get_audio_duration_sec(audio_path: str, fallback_words: int = 45) -> float:
+    try:
+        from moviepy import AudioFileClip
+        aud = AudioFileClip(audio_path)
+        dur = float(aud.duration)
+        aud.close()
+        return max(4.0, round(dur, 2))
+    except Exception:
+        try:
+            from moviepy.editor import AudioFileClip
+            aud = AudioFileClip(audio_path)
+            dur = float(aud.duration)
+            aud.close()
+            return max(4.0, round(dur, 2))
+        except Exception:
+            return max(6.0, round(fallback_words / 2.3, 2))
 
 
 def draw_hand(draw: ImageDraw.Draw, cx: int, cy: int, char: str, mirror: bool = False):
@@ -184,9 +197,3 @@ def generate_manim_video(client, question_data: dict, q_num: int, language_choic
             return os.path.abspath(real_isl)
     lang_slug = re.sub(r"[^a-zA-Z0-9]", "", language_choice)[:10]
     file_tag = f"q{q_num}_{lang_slug}"
-    plan = generate_localized_teaching_plan(client, question_data, language_choice)
-    c_title = plan.get("concept_title", "Core JEE Concept")
-    c_text = plan.get("concept_teaching", "")
-    steps = plan.get("solution_steps", question_data.get("step_by_step_solution", []))
-    audio_path = create_voiceover_audio(f"{c_text} Now let us solve the question. " + " ".join(steps), file_tag, language_choice, q_num=q_num)
-    aud = AudioFileClip(audio_path)
