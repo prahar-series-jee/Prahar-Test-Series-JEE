@@ -1,17 +1,34 @@
-﻿import os
+import os
 import re
 import html
 import time
 import uuid
+import sqlite3
 import streamlit as st
-from database import init_db, get_saved_test_names, load_saved_test, save_student_result
-from ui_tabs import (
-    render_handwritten_sheet, render_video_section,
-    render_doubt_portal_tab, render_planner_tab, render_rank_tab, render_admin_tab
-)
-from manim_engine import VOICE_MAP
 
-init_db()
+try:
+    import database as db
+except Exception:
+    db = None
+
+try:
+    from manim_engine import VOICE_MAP
+except Exception:
+    VOICE_MAP = {
+        "English (Indian)": "en-IN-PrabhatNeural",
+        "Hindi (हिन्दी)": "hi-IN-MadhurNeural",
+        "Hinglish (Hindi + English)": "hi-IN-MadhurNeural",
+        "Bengali (বাংলা)": "bn-IN-BashkarNeural",
+        "Tamil (தமிழ்)": "ta-IN-ValluvarNeural",
+        "Telugu (తెలుగు)": "te-IN-MohanNeural",
+        "Marathi (मराठी)": "mr-IN-ManoharNeural",
+        "Indian Sign Language (ISL) — Deaf Accessibility": "en-IN-PrabhatNeural",
+    }
+
+import ui_tabs
+
+if db and hasattr(db, "init_db"):
+    db.init_db()
 os.makedirs("knowledge_base", exist_ok=True)
 
 st.set_page_config(
@@ -162,7 +179,7 @@ def render_test_tab():
     if not render_bot_shield_check():
         return
 
-    saved_tests = get_saved_test_names()
+    saved_tests = db.get_saved_test_names() if db else []
     if not saved_tests:
         st.info("No tests published yet. Click the **🔒 Faculty / Admin Studio** tab on the right to build your first JEE test paper.")
         return
@@ -176,7 +193,7 @@ def render_test_tab():
     ref_code = clean_input_text(raw_ref, 30)
     auto_student_id = f"{display_name.lower().replace(' ', '_')}_{st.session_state.guest_uid}"
 
-    exam_level, questions = load_saved_test(selected_test)
+    exam_level, questions = db.load_saved_test(selected_test)
     if not questions:
         st.warning("Please select a valid test paper or generate a new one in **🔒 Faculty / Admin Studio**.")
         return
@@ -257,13 +274,3 @@ def render_test_tab():
             is_rev = i in st.session_state.marked_review
             is_ans = i in st.session_state.user_answers
             label = f"🟣 {i+1}" if is_rev else (f"🟢 {i+1}" if is_ans else f"⚪ {i+1}")
-            if p_cols[i % 4].button(label, key=f"pal_{test_slug}_{i}", use_container_width=True):
-                st.session_state.current_q = i
-                st.rerun()
-
-        p_box.divider()
-        if p_box.button("🏁 Final Submit Entire Exam", type="primary", use_container_width=True):
-            st.session_state.submitted = True
-            st.rerun()
-        return
-
