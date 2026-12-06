@@ -1,12 +1,14 @@
 import os
+import io
 import re
 import html
 import json
 import glob
 import time
 import textwrap
+from datetime import datetime
 import streamlit as st
-from PIL import Image as PILImage
+from PIL import Image as PILImage, ImageDraw
 from pypdf import PdfReader
 from pydantic import BaseModel
 from google import genai
@@ -21,28 +23,6 @@ from database import (
     get_doubt_status, increment_doubt_usage, unlock_doubt_vault_today
 )
 from manim_engine import generate_manim_video, VOICE_MAP
-
-
-def slice_faculty_discussion_video(full_video_path: str, test_slug: str, timestamp_map: dict, folder_root: str = "faculty_videos") -> int:
-    try:
-        from moviepy import VideoFileClip
-    except ImportError:
-        from moviepy.editor import VideoFileClip
-    out_dir = os.path.join(folder_root, test_slug)
-    os.makedirs(out_dir, exist_ok=True)
-    full_clip = VideoFileClip(full_video_path)
-    max_dur = full_clip.duration
-    saved_count = 0
-    for q_num, (start_s, end_s) in timestamp_map.items():
-        s_c = max(0.0, min(float(start_s), max_dur - 1.0))
-        e_c = max(s_c + 1.0, min(float(end_s), max_dur))
-        sub = full_clip.subclipped(s_c, e_c) if hasattr(full_clip, "subclipped") else full_clip.subclip(s_c, e_c)
-        out_file = os.path.join(out_dir, f"q{q_num}.mp4")
-        sub.write_videofile(out_file, codec="libx264", audio_codec="aac", preset="ultrafast", logger=None)
-        sub.close()
-        saved_count += 1
-    full_clip.close()
-    return saved_count
 
 
 def sanitize_text(raw: str, max_len: int = 120) -> str:
@@ -72,6 +52,83 @@ def validate_safe_pdf(uploaded_pdf, max_mb: int = 15) -> bytes:
     if not data.startswith(b"%PDF-"):
         raise ValueError(f"Security Block: '{uploaded_pdf.name}' is not a genuine PDF.")
     return data
+
+
+def generate_scorecard_png(student_name: str, test_name: str, exam_level: str, total_s: int, max_s: int, phys_s: int, chem_s: int, math_s: int, accuracy: float) -> bytes:
+    img = PILImage.new("RGB", (900, 500), color=(11, 19, 43))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((14, 14, 886, 486), outline=(212, 175, 55), width=4)
+    draw.rectangle((26, 26, 874, 108), fill=(28, 37, 65), outline=(212, 175, 55), width=2)
+    draw.text((48, 42), "PRAHAR TEST SERIES  |  OFFICIAL JEE SCORECARD", fill=(212, 175, 55))
+    draw.text((48, 74), f"Mission JEET All-India CBT Engine  •  Pattern: {exam_level}", fill=(226, 232, 240))
+
+    draw.text((48, 134), f"CANDIDATE NAME:  {student_name.upper()}", fill=(255, 255, 255))
+    draw.text((48, 166), f"EXAMINATION:     {test_name[:52]}", fill=(148, 163, 184))
+    draw.text((48, 198), f"ISSUED ON:       {datetime.now().strftime('%d %b %Y')}", fill=(148, 163, 184))
+
+    cards = [
+        ("TOTAL SCORE", f"{total_s} / {max_s}", (74, 222, 128)),
+        ("ACCURACY", f"{accuracy}%", (212, 175, 55)),
+        ("PHYSICS", str(phys_s), (96, 165, 250)),
+        ("CHEMISTRY", str(chem_s), (244, 114, 182)),
+        ("MATHEMATICS", str(math_s), (251, 191, 36)),
+    ]
+    for i, (label, val, col) in enumerate(cards):
+        x0 = 44 + i * 166
+        x1 = x0 + 152
+        draw.rectangle((x0, 248, x1, 372), fill=(20, 29, 54), outline=col, width=2)
+        draw.text((x0 + 14, 268), label, fill=(203, 213, 225))
+        draw.text((x0 + 14, 312), val, fill=col)
+
+    draw.line((44, 412, 856, 412), fill=(212, 175, 55), width=1)
+    draw.text((48, 434), "Verified Digital Scorecard  •  100% Free Inclusive JEE Portal (prahar-test-series)", fill=(148, 163, 184))
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def render_weak_topic_diagnostic(questions: list, user_answers: dict, api_key: str, selected_language: str):
+    st.subheader("🧠 Smart Weak-Topic Diagnostic & 7-Day Mission JEET Revision Plan")
+    weak_items = []
+    for idx, q in enumerate(questions):
+        u_ans = user_answers.get(idx, -1)
+        if u_ans != q["correct_option_index"]:
+            status = "Unattempted" if u_ans == -1 else "Incorrect (-1)"
+            weak_items.append(f"Q{idx+1} [{q['subject']} | {q['source_tag']} — {status}]: {q['question_text'][:120]}")
+
+    if not weak_items:
+        st.success("🏆 **100% Accuracy!** You solved every single question correctly. Focus on maintaining speed under timed JEE Advanced pressure!")
+        return
+
+    st.warning(f"📌 Found **{len(weak_items)} question(s)** that were either incorrect or unattempted:")
+    for item in weak_items[:6]:
+        st.markdown(f"- {item}")
+
+    diag_key = f"diag_plan_{len(weak_items)}_{selected_language}"
+    if diag_key in st.session_state:
+        st.markdown(st.session_state[diag_key])
+        return
+
+    if st.button("✨ Generate Personalized 7-Day Revision Plan", key="btn_gen_weak_plan"):
+        if not api_key:
+            st.error("API Key not loaded.")
+            return
+        with st.spinner("Mission JEET AI building your 7-day weak-topic recovery roadmap..."):
+            client = genai.Client(api_key=api_key)
+            prompt = (
+                f"You are a senior Mission JEET Faculty mentoring a JEE student in {selected_language}. "
+                f"Based on these missed/unattempted test questions:\n" + "\n".join(weak_items[:8]) +
+                "\nIdentify the Top 3 Weak Concepts/Traps and write a crisp, actionable **7-Day Mission JEET Revision Plan** with daily practice targets."
+            )
+            for m in get_available_models(client):
+                try:
+                    resp = client.models.generate_content(model=m, contents=prompt)
+                    st.session_state[diag_key] = resp.text
+                    st.markdown(resp.text)
+                    break
+                except Exception:
+                    continue
 
 
 class JEEQuestion(BaseModel):
@@ -173,54 +230,3 @@ def render_handwritten_sheet(steps, q_num, language_choice="English (Indian)", a
     nirmala = "C:/Windows/Fonts/Nirmala.ttf" if os.path.exists("C:/Windows/Fonts/Nirmala.ttf") else "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"
     prop = font_manager.FontProperties(fname=nirmala, size=13) if os.path.exists(nirmala) else font_manager.FontProperties(family="sans-serif", size=12)
     full_text = f"PRAHAR TEST SERIES - Mission JEET Solution Sheet (Q{q_num} | {language_choice})\n\n"
-    for idx, s in enumerate(display_steps, 1):
-        full_text += textwrap.fill(f"Step {idx}: {s}", width=68) + "\n\n"
-    ax.text(0.10, 0.92, full_text, transform=ax.transAxes, fontproperties=prop, color="#1A237E", verticalalignment="top")
-    ax.axis("off")
-    plt.tight_layout(pad=0)
-    plt.savefig(out_path, facecolor=fig.get_facecolor())
-    plt.close(fig)
-    return out_path
-
-
-def render_video_section(q, idx, api_key, test_slug, language_choice="English (Indian)"):
-    os.makedirs("pre_rendered_videos", exist_ok=True)
-    lang_slug = re.sub(r"[^a-zA-Z0-9]", "", language_choice)[:10]
-    cached_path = f"pre_rendered_videos/{test_slug}_q{idx+1}_{lang_slug}.mp4"
-    if os.path.exists(cached_path):
-        st.video(cached_path)
-        return
-    if not api_key:
-        st.error("Enter Gemini API key in sidebar.")
-        return
-    with st.spinner(f"Preparing Concept + Solution video ({language_choice})..."):
-        vid_path = generate_manim_video(genai.Client(api_key=api_key), q, idx + 1, language_choice, test_slug=test_slug)
-        if vid_path and os.path.exists(vid_path):
-            os.replace(vid_path, cached_path)
-            st.video(cached_path)
-
-
-def get_vault_challenge_questions():
-    return (
-        {"q": "1. Solid cylinder rolls without slipping down incline θ. Ratio of rotational KE to total KE?", "opts": ("1 : 2", "1 : 3", "2 : 3", "2 : 5"), "ans": 1},
-        {"q": "2. If radius of soap bubble is doubled at constant T, excess pressure becomes:", "opts": ("Double", "Half", "Four times", "One-fourth"), "ans": 1},
-        {"q": "3. Which intermediate is planar with sp² hybridization?", "opts": ("CH₃⁻", "CH₃⁺", "NH₃", "CCl₃⁻"), "ans": 1},
-        {"q": "4. Value of ∫₀^(π/2) [sin³x / (sin³x + cos³x)] dx is:", "opts": ("π / 2", "π / 4", "π / 3", "1"), "ans": 1},
-        {"q": "5. Ideal gas undergoes adiabatic expansion. Which quantity decreases?", "opts": ("Entropy", "Internal Energy", "Total Mass", "Molar Heat Capacity"), "ans": 1},
-        {"q": "6. For a first-order reaction, time for 75% completion is how many times t₁/₂?", "opts": ("1.5 times", "2 times", "3 times", "4 times"), "ans": 1},
-    )
-
-
-def render_doubt_portal_tab(api_key, user_key, selected_language):
-    st.subheader("🤖 Mission JEET AI Doubt Portal (100% Free — No Signup Required)")
-    used_today, is_unlocked = get_doubt_status(user_key)
-    remaining = max(0, 10 - used_today)
-    c1, c2 = st.columns(2)
-    if is_unlocked:
-        c1.success("🔓 **AI Doubt Vault UNLOCKED Today!** Unlimited JEE Doubt Solutions Active.")
-    else:
-        c1.info(f"📊 Daily Free Doubt Quota: **{used_today} / 10 Used** ({remaining} remaining today)")
-    c2.caption(f"Language: **{selected_language}** • Resets automatically every 24 hours")
-
-    if used_today >= 10 and not is_unlocked:
-        st.warning("🔒 You have completed your **10 Free AI Doubt Solutions** for today!")
