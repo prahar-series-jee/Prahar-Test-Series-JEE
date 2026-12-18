@@ -308,7 +308,8 @@ def render_test_tab():
                     f"question_text, options (4 strings), correct_option_index (0-3), step_by_step_solution."
                 )
                 try:
-                    raw = client.models.generate_content(model="gemini-2.5-flash", contents=prompt).text.strip()
+                    raw = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt).text.strip()
+
                     qs = json.loads(raw.replace("```json", "").replace("```", "").strip())
                 except Exception as err:
                     st.error(f"Could not load questions: {err}")
