@@ -8,9 +8,35 @@ import streamlit as st
 import streamlit.components.v1 as components
 import database as db
 import ui_tabs
-import theme
-import prahar_prediction
-import lab_3d
+try:
+    import theme
+except ModuleNotFoundError:
+    class theme:
+        @staticmethod
+        def inject_prahar_motion_theme():
+            pass
+
+try:
+    import prahar_prediction
+except ModuleNotFoundError:
+    class prahar_prediction:
+        @staticmethod
+        def render_prahar_prediction_tab(api_key, selected_language):
+            import streamlit as st
+            st.info("Prahar Prediction Series module is syncing from GitHub—add prahar_prediction.py to root folder.")
+
+try:
+    import lab_3d
+except ModuleNotFoundError:
+    class lab_3d:
+        @staticmethod
+        def render_3d_lab_tab(api_key, selected_language):
+            import streamlit as st
+            st.info("3D Concept Lab module is syncing from GitHub—add lab_3d.py to root folder.")
+        @staticmethod
+        def render_wrong_answer_and_practice(*args, **kwargs):
+            pass
+
 
 from manim_engine import VOICE_MAP
 
