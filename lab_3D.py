@@ -14,14 +14,14 @@ def render_interactive_3d_canvas(sim_type: str = "Projectile & Lorentz Force 3D"
         </div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:14px;font-size:13px;margin-bottom:8px;">
-        <label>Speed (v₀): <input id="vSlider" type="range" min="4" max="20" value="12"> <span id="vVal">12</span> m/s</label>
-        <label>Angle (θ): <input id="aSlider" type="range" min="15" max="80" value="45"> <span id="aVal">45</span>°</label>
-        <label>Z-Field (B / Crosswind): <input id="zSlider" type="range" min="-5" max="5" value="2"> <span id="zVal">2</span></label>
+        <label>Speed (v0): <input id="vSlider" type="range" min="4" max="20" value="12"> <span id="vVal">12</span> m/s</label>
+        <label>Angle (deg): <input id="aSlider" type="range" min="15" max="80" value="45"> <span id="aVal">45</span></label>
+        <label>Z-Field: <input id="zSlider" type="range" min="-5" max="5" value="2"> <span id="zVal">2</span></label>
         <label>Zoom: <input id="zoomSlider" type="range" min="10" max="45" value="24"></label>
       </div>
       <div id="canvas3d" style="width:100%;height:360px;border-radius:10px;overflow:hidden;"></div>
       <div style="font-size:12px;color:#cbd5e1;margin-top:6px;">
-        Drag to Rotate 360° • Scroll or Slider to Zoom • <span style="color:#38bdf8;">Blue Arrow: Velocity (v⃗)</span> • <span style="color:#f43f5e;">Red Arrow: Net Force (F⃗)</span>
+        Drag to Rotate 360 • Scroll or Slider to Zoom • <span style="color:#38bdf8;">Blue Arrow: Velocity</span> • <span style="color:#f43f5e;">Red Arrow: Net Force</span>
       </div>
     </div>
     <script src="https://cloudflare.com"></script>
@@ -171,8 +171,8 @@ def render_3d_lab_tab(api_key: str, selected_language: str):
         "Choose 3D Simulation Model:",
         [
             "3D Projectile Motion & Cross-Field Deflection",
-            "3D Lorentz Force (v⃗ × B⃗) Helical Trajectory",
-            "3D Torque & Angular Momentum (r⃗ × F⃗)",
+            "3D Lorentz Force (v x B) Helical Trajectory",
+            "3D Torque & Angular Momentum (r x F)",
         ],
         key="sim_3d_model",
     )
@@ -181,3 +181,4 @@ def render_3d_lab_tab(api_key: str, selected_language: str):
     st.markdown("---")
     st.markdown("#### Test Yourself on a Custom Question & Get Instant Mistake Diagnosis")
     sample_q = dict(
+        question_text="A particle is projected at 12 m/s at 45 deg in the XY-plane while uniform cross-acceleration acts along +Z. What happens to horizontal range along X?",
