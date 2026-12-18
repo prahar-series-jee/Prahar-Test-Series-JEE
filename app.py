@@ -280,8 +280,6 @@ def render_bot_shield_check() -> bool:
         else:
             st.error("Select the correct derivative (2x) to verify.")
     return False
-
-
 def render_test_tab():
     if not render_bot_shield_check():
         return
@@ -333,3 +331,44 @@ def render_test_tab():
                 st.markdown(f"**Q{idx+1} Solution:** {q.get('step_by_step_solution', '')}")
                 if idx in user_answers and user_answers[idx] != q.get("correct_option_index"):
                     lab_3d.render_wrong_answer_and_practice(q, user_answers[idx], api_key, selected_language, key_prefix=f"cbt_{idx}")
+
+theme.inject_prahar_motion_theme()
+render_floating_jee_countdown()
+
+tab_test, tab_pred, tab_3d, tab_formulas, tab_doubt, tab_planner, tab_rank, tab_admin = st.tabs([
+    "📝 Live NTA-Style JEE Test",
+    "🎯 Prahar Prediction Series",
+    "🧊 3D Concept Lab",
+    "⚡ Quick Formula & Trap Revision",
+    "🤖 Doubt Portal (10/Day + Vault)",
+    "📅 2027 Test Calendar",
+    "🏆 All-India Rank Leaderboard",
+    "🔒 Faculty / Admin Studio"
+])
+
+with tab_test:
+    render_test_tab()
+
+with tab_pred:
+    prahar_prediction.render_prahar_prediction_tab(api_key, selected_language)
+
+with tab_3d:
+    lab_3d.render_3d_lab_tab(api_key, selected_language)
+
+with tab_formulas:
+    ef.render_formula_flashcards_tab(api_key, selected_language)
+
+with tab_doubt:
+    if render_bot_shield_check():
+        ef.render_doubt_portal_tab(api_key, st.session_state.guest_uid, selected_language)
+
+with tab_planner:
+    ui_tabs.render_planner_tab()
+
+with tab_rank:
+    ui_tabs.render_rank_tab()
+
+with tab_admin:
+    ui_tabs.render_admin_tab(api_key, ADMIN_SECRET)
+
+
