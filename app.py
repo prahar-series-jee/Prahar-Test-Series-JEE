@@ -234,3 +234,17 @@ with tab_3d:
     lab_3d.render_3d_lab_tab(api_key, selected_language)
 
 with tab_formulas:
+    ef.render_formula_flashcards_tab(api_key, selected_language)
+
+with tab_doubt:
+    if render_bot_shield_check():
+        ef.render_doubt_portal_tab(api_key, st.session_state.guest_uid, selected_language)
+
+with tab_planner:
+    ui_tabs.render_planner_tab()
+
+with tab_rank:
+    ui_tabs.render_rank_tab()
+
+with tab_admin:
+    ui_tabs.render_admin_tab(api_key, ADMIN_SECRET)
