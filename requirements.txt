@@ -8,3 +8,7 @@ pypdf
 pydantic
 pillow
 pandas
+streamlit
+google-genai
+pillow
+pandas
