@@ -255,8 +255,8 @@ def render_test_tab():
     raw_name = c1.text_input("Your Display Name (No Signup Needed):", value="JEE Aspirant")
     selected_test = c2.selectbox("Select Free Test Paper:", saved_tests)
     raw_ref = c3.text_input("Referral Code (Optional):", placeholder="e.g., LAUNCH2027")
-    raw_ref = c3.text_input("Referral Code (Optional):", placeholder="e.g., LAUNCH2027")
-        if st.button("🚀 Start Free JEE Mock Test", type="primary"):
+
+    if st.button("🚀 Start Free JEE Mock Test", type="primary"):
         st.session_state["active_test_name"] = selected_test
         st.session_state["active_student_name"] = raw_name.strip() or "JEE Aspirant"
 
@@ -316,6 +316,3 @@ with tab_rank:
 
 with tab_admin:
     ui_tabs.render_admin_tab(api_key, ADMIN_SECRET)
-
-
-
