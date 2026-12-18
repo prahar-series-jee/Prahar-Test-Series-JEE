@@ -286,30 +286,46 @@ def render_test_tab():
     if not render_bot_shield_check():
         return
 
-    saved_tests = db.get_saved_test_names()
-    if not saved_tests:
-        st.info("No tests published yet. Click the **🔒 Faculty / Admin Studio** tab on the right to build your first JEE test paper.")
-        return
+    saved_tests = db.get_saved_test_names() if hasattr(db, "get_saved_test_names") else []
+    test_choices = saved_tests + ["⚡ Instant AI JEE Main PCM Mock (Live)", "🔥 Instant AI JEE Advanced Mock (Live)"]
 
     c1, c2, c3 = st.columns(3)
     raw_name = c1.text_input("Your Display Name (No Signup Needed):", value="JEE Aspirant")
-    selected_test = c2.selectbox("Select Free Test Paper:", saved_tests)
-    raw_ref = c3.text_input("Referral Code (Optional):", placeholder="e.g., LAUNCH2027")
+    selected_test = c2.selectbox("Select Free Test Paper:", test_choices)
+    q_num_choice = c3.selectbox("Questions Count:", [5, 10, 25], index=0)
 
     if st.button("🚀 Start Free JEE Mock Test", type="primary"):
         st.session_state["active_test_name"] = selected_test
         st.session_state["active_student_name"] = raw_name.strip() or "JEE Aspirant"
+        qs = []
+        if hasattr(db, "get_test_questions") and selected_test in saved_tests:
+            qs = db.get_test_questions(selected_test) or []
+        if not qs and api_key:
+            from google import genai
+            with st.spinner(f"Preparing {q_num_choice} NTA-Style JEE Questions in {selected_language}..."):
+                client = genai.Client(api_key=api_key)
+                prompt = (
+                    f"Create {q_num_choice} original NTA-style JEE questions for '{selected_test}' in {selected_language}. "
+                    f"Return ONLY valid JSON list of objects with keys: "
+                    f"question_text, options (4 strings), correct_option_index (0-3), step_by_step_solution."
+                )
+                try:
+                    raw = client.models.generate_content(model="gemini-2.5-flash", contents=prompt).text.strip()
+                    qs = json.loads(raw.replace("```json", "").replace("```", "").strip())
+                except Exception as err:
+                    st.error(f"Could not load questions: {err}")
+        st.session_state["active_test_qs"] = qs
 
-    active_test = st.session_state.get("active_test_name")
-    if active_test:
-        questions = db.get_test_questions(active_test) if hasattr(db, "get_test_questions") else []
-        st.markdown(f"### 📝 {active_test} — {len(questions)} Questions")
+    questions = st.session_state.get("active_test_qs", [])
+    if questions:
+        st.markdown(f"### 📝 {st.session_state.get('active_test_name')} — {len(questions)} Questions")
         user_answers = {}
         for idx, q in enumerate(questions):
             st.markdown(f"**Q{idx+1}.** {q.get('question_text', '')}")
-            choice = st.radio("Select Option:", q.get("options", []), index=None, key=f"cbt_q_{active_test}_{idx}")
+            choice = st.radio("Select Option:", q.get("options", []), index=None, key=f"cbt_q_{idx}")
             if choice is not None:
                 user_answers[idx] = q.get("options", []).index(choice)
+
         if st.button("✅ Submit Mock Test & View Solutions", type="primary", key="btn_submit_cbt"):
             score = sum(4 if user_answers.get(i) == q.get("correct_option_index") else (-1 if i in user_answers else 0) for i, q in enumerate(questions))
             st.success(f"🎉 Submitted! Your Score: **{score} / {len(questions)*4}**")
@@ -317,42 +333,3 @@ def render_test_tab():
                 st.markdown(f"**Q{idx+1} Solution:** {q.get('step_by_step_solution', '')}")
                 if idx in user_answers and user_answers[idx] != q.get("correct_option_index"):
                     lab_3d.render_wrong_answer_and_practice(q, user_answers[idx], api_key, selected_language, key_prefix=f"cbt_{idx}")
-
-theme.inject_prahar_motion_theme()
-render_floating_jee_countdown()
-
-tab_test, tab_pred, tab_3d, tab_formulas, tab_doubt, tab_planner, tab_rank, tab_admin = st.tabs([
-    "📝 Live NTA-Style JEE Test",
-    "🎯 Prahar Prediction Series",
-    "🧊 3D Concept Lab",
-    "⚡ Quick Formula & Trap Revision",
-    "🤖 Doubt Portal (10/Day + Vault)",
-    "📅 2027 Test Calendar",
-    "🏆 All-India Rank Leaderboard",
-    "🔒 Faculty / Admin Studio"
-])
-
-with tab_test:
-    render_test_tab()
-
-with tab_pred:
-    prahar_prediction.render_prahar_prediction_tab(api_key, selected_language)
-
-with tab_3d:
-    lab_3d.render_3d_lab_tab(api_key, selected_language)
-
-with tab_formulas:
-    ef.render_formula_flashcards_tab(api_key, selected_language)
-
-with tab_doubt:
-    if render_bot_shield_check():
-        ef.render_doubt_portal_tab(api_key, st.session_state.guest_uid, selected_language)
-
-with tab_planner:
-    ui_tabs.render_planner_tab()
-
-with tab_rank:
-    ui_tabs.render_rank_tab()
-
-with tab_admin:
-    ui_tabs.render_admin_tab(api_key, ADMIN_SECRET)
