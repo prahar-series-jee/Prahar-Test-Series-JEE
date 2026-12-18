@@ -36,6 +36,18 @@ except ModuleNotFoundError:
         @staticmethod
         def render_wrong_answer_and_practice(*args, **kwargs):
             pass
+            try:
+    import extra_features as ef
+except ModuleNotFoundError:
+    class ef:
+        @staticmethod
+        def render_formula_flashcards_tab(api_key, selected_language):
+            import streamlit as st
+            st.info("Formula Flashcards & Trap Revision: upload extra_features.py to your GitHub root folder to activate.")
+        @staticmethod
+        def render_doubt_portal_tab(api_key, guest_uid, selected_language):
+            import streamlit as st
+            st.info("AI Doubt Portal: upload extra_features.py to your GitHub root folder to activate.")
 
 
 from manim_engine import VOICE_MAP
