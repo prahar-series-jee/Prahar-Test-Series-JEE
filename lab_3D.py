@@ -181,4 +181,3 @@ def render_3d_lab_tab(api_key: str, selected_language: str):
     st.markdown("---")
     st.markdown("#### Test Yourself on a Custom Question & Get Instant Mistake Diagnosis")
     sample_q = dict(
-        question_text="A particle is projected at 12 m/s at 45 deg in the XY-plane while uniform cross-acceleration acts along +Z. What happens to horizontal range along X?",
