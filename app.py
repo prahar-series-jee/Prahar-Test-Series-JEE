@@ -226,6 +226,11 @@ def render_bot_shield_check() -> bool:
         else:
             st.error("Incorrect! Try again or refresh for a new question.")
     return False
+    def parse_safe_json(raw_text: str):
+    cleaned = raw_text.strip().replace("```json", "").replace("```", "").strip()
+    cleaned = re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r'\\\\', cleaned)
+    return json.loads(cleaned)
+
 
 def render_test_tab():
     if not render_bot_shield_check():
