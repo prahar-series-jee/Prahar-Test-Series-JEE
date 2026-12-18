@@ -8,6 +8,10 @@ import streamlit as st
 import streamlit.components.v1 as components
 import database as db
 import ui_tabs
+import theme
+import prahar_prediction
+import lab_3d
+
 from manim_engine import VOICE_MAP
 
 db.init_db()
