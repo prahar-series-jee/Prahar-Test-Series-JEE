@@ -426,13 +426,13 @@ def render_test_tab():
         if st.button("✅ Submit Full Test", type="primary", key="btn_submit_cbt"):
             st.session_state["cbt_submitted"] = True
 
-    if st.session_state.get("cbt_submitted"):
+        if st.session_state.get("cbt_submitted"):
         score = sum(
             4 if user_answers.get(i) == q.get("correct_option_index") else (-1 if i in user_answers else 0)
             for i, q in enumerate(questions)
         )
         st.success(f"🎉 Test Submitted! **{st.session_state.get('active_student_name')}**, Your Score: **{score} / {len(questions)*4}**")
-                st.markdown("### 📚 Detailed Handwritten Notes & Video Explanations")
+        st.markdown("### 📚 Detailed Handwritten Notes & Video Explanations")
         for idx, q in enumerate(questions):
             with st.expander(f"Q{idx+1} — View Handwritten Notes & Video Solution", expanded=(idx == 0)):
                 render_handwritten_and_video_solution(idx, q, user_answers.get(idx))
