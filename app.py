@@ -206,7 +206,7 @@ def render_floating_jee_countdown():
     ]
     components.html("\n".join(html_parts), height=96)
 
-def render_bot_shield_check() -> bool:
+def render_bot_shield_check(location: str = "test") -> bool:
     if st.session_state.human_verified:
         return True
     if "bot_q_idx" not in st.session_state:
@@ -214,8 +214,14 @@ def render_bot_shield_check() -> bool:
     q_prompt, q_opts, q_ans = BOT_CHALLENGES[st.session_state.bot_q_idx]
     st.info("🛡️ **Quick 1-Second JEE Anti-Bot Verification** (Refreshes automatically on every page load)")
     c_cap1, c_cap2 = st.columns([2.2, 1])
-    ans = c_cap1.radio(q_prompt, q_opts, horizontal=True, index=None, key=f"jee_bot_captcha_{st.session_state.bot_q_idx}")
-    if c_cap2.button("✅ Verify & Enter", type="primary"):
+    ans = c_cap1.radio(
+        q_prompt,
+        q_opts,
+        horizontal=True,
+        index=None,
+        key=f"jee_bot_captcha_{location}_{st.session_state.bot_q_idx}",
+    )
+    if c_cap2.button("✅ Verify & Enter", type="primary", key=f"btn_bot_verify_{location}"):
         if ans == q_ans:
             st.session_state.human_verified = True
             st.rerun()
@@ -316,7 +322,7 @@ with tab_formulas:
     ef.render_formula_flashcards_tab(api_key, selected_language)
 
 with tab_doubt:
-    if render_bot_shield_check():
+    if render_bot_shield_check("doubt"):
         ef.render_doubt_portal_tab(api_key, st.session_state.guest_uid, selected_language)
 
 with tab_planner:
