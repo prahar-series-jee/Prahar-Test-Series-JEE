@@ -235,8 +235,76 @@ def parse_safe_json(raw_text: str):
     cleaned = re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r'\\\\', cleaned)
     return json.loads(cleaned)
 
+def render_handwritten_and_video_solution(idx: int, q: dict, user_ans_idx):
+    corr_idx = q.get("correct_option_index", 0)
+    opts = q.get("options", [])
+    corr_opt = opts[corr_idx] if 0 <= corr_idx < len(opts) else ""
+    sol_text = q.get("step_by_step_solution", "Apply standard JEE concept and substitute given values.")
+    q_title = q.get("question_text", "")[:90]
+
+    # 1. Handwritten-Style Topper Solution Notes Card
+    notes_html = (
+        '<div style="background:#fffdf5;border-left:5px solid #d97706;border-radius:10px;padding:16px 20px;'
+        'margin:10px 0;color:#1e293b;font-family:\'Comic Sans MS\',\'Segoe Print\',cursive,sans-serif;'
+        'box-shadow:0 4px 12px rgba(0,0,0,0.18);background-image:repeating-linear-gradient(#fffdf5 0px,#fffdf5 27px,#e2e8f0 28px);line-height:28px;">'
+        f'<div style="font-weight:800;color:#b45309;font-size:15px;">✍️ Topper Handwritten Solution Notes — Q{idx+1}</div>'
+        f'<div style="margin-top:4px;font-size:14.5px;color:#0f172a;"><b>Given & Concept:</b> {sol_text}</div>'
+        f'<div style="margin-top:8px;display:inline-block;border:2px solid #15803d;background:#dcfce7;color:#14532d;padding:2px 12px;border-radius:6px;font-weight:800;">'
+        f'Final Answer: Option ({chr(65+corr_idx)}) — {corr_opt}</div>'
+        '</div>'
+    )
+    st.markdown(notes_html, unsafe_allow_html=True)
+
+    # 2. Animated Blackboard Solution Video Player + Audio Narration
+    safe_q = q.get("question_text", "").replace('"', "'").replace("\n", " ")
+    safe_s = sol_text.replace('"', "'").replace("\n", " ")
+    safe_a = f"Correct Answer is Option {chr(65+corr_idx)}: {corr_opt}".replace('"', "'")
+    video_html = "\n".join([
+        '<div style="background:#090d16;border:2px solid #38bdf8;border-radius:12px;padding:12px;color:#f8fafc;font-family:system-ui,sans-serif;">',
+        f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">',
+        f'<span style="color:#38bdf8;font-weight:700;font-size:13px;">🎬 Animated Blackboard Video Solution — Q{idx+1}</span>',
+        f'<button id="playVid_{idx}" style="background:#38bdf8;color:#090d16;border:none;padding:5px 14px;border-radius:6px;font-weight:800;cursor:pointer;">▶ Play Video + Voice</button>',
+        '</div>',
+        f'<canvas id="vidCanvas_{idx}" width="680" height="190" style="width:100%;background:#0f172a;border-radius:8px;border:1px solid #1e293b;"></canvas>',
+        '</div>',
+        '<script>',
+        '(function(){',
+        f'  const c = document.getElementById("vidCanvas_{idx}");',
+        '  const ctx = c.getContext("2d");',
+        f'  const lines = ["STEP 1 (Question): {safe_q[:85]}...", "STEP 2 (Method): {safe_s[:95]}...", "STEP 3 (Result): {safe_a[:85]}"];',
+        '  let step = 0, timer = null;',
+        '  function drawFrame(s) {',
+        '    ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, c.width, c.height);',
+        '    ctx.fillStyle = "#d4af37"; ctx.font = "bold 14px sans-serif";',
+        f'    ctx.fillText("PRAHAR VIDEO SOLUTION • Q{idx+1} (Slide " + (s+1) + "/3)", 16, 26);',
+        '    ctx.fillStyle = "#f8fafc"; ctx.font = "14px sans-serif";',
+        '    for (let i = 0; i <= s; i++) {',
+        '      ctx.fillStyle = i === 2 ? "#4ade80" : "#e2e8f0";',
+        '      ctx.fillText(lines[i], 16, 64 + i * 42);',
+        '    }',
+        '  }',
+        '  drawFrame(0);',
+        f'  document.getElementById("playVid_{idx}").onclick = function() {{',
+        '    if (timer) clearInterval(timer);',
+        '    step = 0; drawFrame(0);',
+        '    if ("speechSynthesis" in window) {',
+        '      window.speechSynthesis.cancel();',
+        f'      const u = new SpeechSynthesisUtterance("Question {idx+1} solution. {safe_s}. {safe_a}");',
+        '      u.rate = 0.95; window.speechSynthesis.speak(u);',
+        '    }',
+        '    timer = setInterval(() => {',
+        '      step++;',
+        '      if (step < lines.length) { drawFrame(step); } else { clearInterval(timer); }',
+        '    }, 2400);',
+        '  };',
+        '})();',
+        '</script>',
+    ])
+    components.html(video_html, height=255)
+
+
 def render_test_tab():
-    if not render_bot_shield_check():
+    if not render_bot_shield_check("test"):
         return
 
     saved_tests = db.get_saved_test_names() if hasattr(db, "get_saved_test_names") else []
@@ -252,6 +320,11 @@ def render_test_tab():
     if st.button("🚀 Start Free JEE Mock Test", type="primary"):
         st.session_state["active_test_name"] = selected_test
         st.session_state["active_student_name"] = raw_name.strip() or "JEE Aspirant"
+        st.session_state["cbt_current_q"] = 0
+        st.session_state["cbt_answers"] = {}
+        st.session_state["cbt_review"] = set()
+        st.session_state["cbt_submitted"] = False
+
         if selected_test in PREPREPARED_TESTS:
             qs = PREPREPARED_TESTS[selected_test]
         elif hasattr(db, "get_test_questions") and selected_test in saved_tests:
@@ -278,22 +351,89 @@ def render_test_tab():
         st.session_state["active_test_qs"] = qs
 
     questions = st.session_state.get("active_test_qs", [])
-    if questions:
-        st.markdown(f"### 📝 {st.session_state.get('active_test_name')} — {len(questions)} Questions")
-        user_answers = {}
-        for idx, q in enumerate(questions):
-            st.markdown(f"**Q{idx+1}.** {q.get('question_text', '')}")
-            choice = st.radio("Select Option:", q.get("options", []), index=None, key=f"cbt_q_{st.session_state.get('active_test_name')}_{idx}")
-            if choice is not None:
-                user_answers[idx] = q.get("options", []).index(choice)
+    if not questions:
+        return
 
-        if st.button("✅ Submit Mock Test & View Solutions", type="primary", key="btn_submit_cbt"):
-            score = sum(4 if user_answers.get(i) == q.get("correct_option_index") else (-1 if i in user_answers else 0) for i, q in enumerate(questions))
-            st.success(f"🎉 Submitted! Your Score: **{score} / {len(questions)*4}**")
-            for idx, q in enumerate(questions):
-                st.markdown(f"**Q{idx+1} Solution:** {q.get('step_by_step_solution', '')}")
-                if idx in user_answers and user_answers[idx] != q.get("correct_option_index"):
-                    lab_3d.render_wrong_answer_and_practice(q, user_answers[idx], api_key, selected_language, key_prefix=f"cbt_{idx}")
+    if "cbt_current_q" not in st.session_state:
+        st.session_state["cbt_current_q"] = 0
+    if "cbt_answers" not in st.session_state:
+        st.session_state["cbt_answers"] = {}
+    if "cbt_review" not in st.session_state:
+        st.session_state["cbt_review"] = set()
+
+    cur_idx = min(st.session_state["cbt_current_q"], len(questions) - 1)
+    user_answers = st.session_state["cbt_answers"]
+    review_set = st.session_state["cbt_review"]
+
+    st.markdown(f"### 📝 {st.session_state.get('active_test_name')} — NTA CBT Interface")
+
+    # Left: Active Question Area | Right: NTA Question Palette
+    col_q, col_pal = st.columns([2.5, 1])
+
+    with col_q:
+        q = questions[cur_idx]
+        opts = q.get("options", [])
+        st.markdown(f"#### Question {cur_idx + 1} of {len(questions)}")
+        st.info(q.get("question_text", ""))
+
+        prev_choice_idx = user_answers.get(cur_idx, None)
+        choice = st.radio(
+            "Choose One Option (+4 Correct / -1 Incorrect):",
+            opts,
+            index=prev_choice_idx,
+            key=f"cbt_radio_{st.session_state.get('active_test_name')}_{cur_idx}",
+        )
+        if choice is not None:
+            user_answers[cur_idx] = opts.index(choice)
+
+        b1, b2, b3, b4 = st.columns(4)
+        if b1.button("⬅️ Previous", disabled=(cur_idx == 0)):
+            st.session_state["cbt_current_q"] = cur_idx - 1
+            st.rerun()
+        if b2.button("🟣 Mark Review"):
+            if cur_idx in review_set:
+                review_set.remove(cur_idx)
+            else:
+                review_set.add(cur_idx)
+            st.rerun()
+        if b3.button("🧹 Clear"):
+            user_answers.pop(cur_idx, None)
+            st.rerun()
+        if b4.button("Save & Next ➡️", type="primary", disabled=(cur_idx >= len(questions) - 1)):
+            st.session_state["cbt_current_q"] = cur_idx + 1
+            st.rerun()
+
+    with col_pal:
+        st.markdown("#### 🧭 Question Palette")
+        answered_cnt = len(user_answers)
+        review_cnt = len(review_set)
+        unans_cnt = len(questions) - answered_cnt
+        st.caption(f"🟢 Answered: **{answered_cnt}** | 🟣 Review: **{review_cnt}** | ⚪ Left: **{unans_cnt}**")
+
+        pal_cols = st.columns(4)
+        for i in range(len(questions)):
+            if i in review_set:
+                label = f"🟣 {i+1}"
+            elif i in user_answers:
+                label = f"🟢 {i+1}"
+            else:
+                label = f"⚪ {i+1}"
+            if pal_cols[i % 4].button(label, key=f"pal_btn_{i}"):
+                st.session_state["cbt_current_q"] = i
+                st.rerun()
+
+        st.markdown("---")
+        if st.button("✅ Submit Full Test", type="primary", key="btn_submit_cbt"):
+            st.session_state["cbt_submitted"] = True
+
+    if st.session_state.get("cbt_submitted"):
+        score = sum(
+            4 if user_answers.get(i) == q.get("correct_option_index") else (-1 if i in user_answers else 0)
+            for i, q in enumerate(questions)
+        )
+        st.success(f"🎉 Test Submitted! **{st.session_state.get('active_student_name')}**, Your Score: **{score} / {len(questions)*4}**")
+        st.markdown("### 📚 Detailed Handwritten Notes & Video Explanations")
+        for idx, q in enumerate(questions):
 
 theme.inject_prahar_motion_theme()
 render_floating_jee_countdown()
