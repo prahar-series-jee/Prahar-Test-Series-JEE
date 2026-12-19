@@ -432,8 +432,12 @@ def render_test_tab():
             for i, q in enumerate(questions)
         )
         st.success(f"🎉 Test Submitted! **{st.session_state.get('active_student_name')}**, Your Score: **{score} / {len(questions)*4}**")
-        st.markdown("### 📚 Detailed Handwritten Notes & Video Explanations")
+                st.markdown("### 📚 Detailed Handwritten Notes & Video Explanations")
         for idx, q in enumerate(questions):
+            with st.expander(f"Q{idx+1} — View Handwritten Notes & Video Solution", expanded=(idx == 0)):
+                render_handwritten_and_video_solution(idx, q, user_answers.get(idx))
+                if idx in user_answers and user_answers[idx] != q.get("correct_option_index"):
+                    lab_3d.render_wrong_answer_and_practice(q, user_answers[idx], api_key, selected_language, key_prefix=f"cbt_{idx}")
 
 theme.inject_prahar_motion_theme()
 render_floating_jee_countdown()
