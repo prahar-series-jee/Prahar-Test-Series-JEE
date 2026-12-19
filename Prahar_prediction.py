@@ -138,6 +138,15 @@ def _generate_predicted_questions(api_key: str, subject: str, diff_label: str, c
     )
     return _parse_safe_json(resp.text)
 
+def _render_question_card(idx: int, q: dict):
+    tier = q.get("tier", "Tier A")
+    badge = "🔥 TIER A (90%+)" if "A" in tier else ("⚡ TIER B (75-89%)" if "B" in tier else "🎯 TIER C (60-74%)")
+    st.markdown(f"### Q{idx+1}. [{badge} | {q.get('archetype_tag', 'PYQ + Ranker Archetype')}]")
+    st.markdown(q.get("question_text", ""))
+    st.radio("Choose Answer:", q.get("options", []), index=None, key=f"pred_ans_{idx}")
+    with st.expander("✍️ View Handwritten Notes & Solution Video (AI Tutor / MJ Tutor)"):
+        _render_dual_video_and_notes(idx, q, key_prefix="pred")
+
 def render_prahar_prediction_tab(api_key: str, selected_language: str):
     st.subheader("🎯 Prahar Prediction Series (2010–2027 PYQs + Ranker Book Archetypes)")
     st.caption("5-Signal AI Prediction Engine • Copyright-Safe Original Archetypes • Handwritten Notes + Dual Video Tutor")
@@ -162,12 +171,3 @@ def render_prahar_prediction_tab(api_key: str, selected_language: str):
             try:
                 st.session_state["prahar_pred_qs"] = _generate_predicted_questions(api_key, subject, diff_label, q_count, selected_language)
             except Exception as err:
-                st.error(f"Prediction Engine Error: {err}")
-
-    qs = st.session_state.get("prahar_pred_qs", [])
-    for idx, q in enumerate(qs):
-        tier = q.get("tier", "Tier A")
-        badge = "🔥 TIER A (90%+)" if "A" in tier else ("⚡ TIER B (75-89%)" if "B" in tier else "🎯 TIER C (60-74%)")
-        st.markdown(f"### Q{idx+1}. [{badge} | {q.get('archetype_tag', 'PYQ + Ranker Archetype')}]")
-        st.markdown(q.get("question_text", ""))
-        st.radio("Choose Answer:", q.get("options", []), index=None, key=f"pred_ans_{idx}")
