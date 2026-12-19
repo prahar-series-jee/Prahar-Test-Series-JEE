@@ -19,9 +19,9 @@ CREATOR_CODES = {
 }
 
 DIFFICULTY_MODES = {
-    "Easy (JEE Main + NCERT)": "NCERT core concepts, direct formula application, and 2010–2027 JEE Main foundational PYQ patterns.",
-    "Moderate (JEE Main + Recent Trends)": "Multi-concept 2021–2027 NTA shift patterns, numerical traps, and HC Verma / N Awasthi level rigor.",
-    "Hard (JEE Advanced + Olympiad Style)": "Deep multi-chapter synthesis inspired by JEE Advanced 2010–2027, Irodov, Black Book, MS Chouhan, Cengage, and Problems Plus in IIT Mathematics.",
+    "Easy (JEE Main + NCERT)": "NCERT core concepts, direct formula application, and 2010-2027 JEE Main foundational PYQ patterns.",
+    "Moderate (JEE Main + Recent Trends)": "Multi-concept 2021-2027 NTA shift patterns, numerical traps, and HC Verma / N Awasthi level rigor.",
+    "Hard (JEE Advanced + Olympiad Style)": "Deep multi-chapter synthesis inspired by JEE Advanced 2010-2027, Irodov, Black Book, MS Chouhan, Cengage, and Problems Plus in IIT Mathematics.",
 }
 
 def _parse_safe_json(raw_text: str):
@@ -29,6 +29,58 @@ def _parse_safe_json(raw_text: str):
     cleaned = raw_text.strip().replace(fence + "json", "").replace(fence, "").strip()
     cleaned = re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r'\\\\', cleaned)
     return json.loads(cleaned)
+
+def _render_ai_tutor_canvas(idx: int, q: dict, key_prefix: str):
+    corr_idx = q.get("correct_option_index", 0)
+    opts = q.get("options", [])
+    corr_opt = opts[corr_idx] if 0 <= corr_idx < len(opts) else ""
+    sol_text = q.get("step_by_step_solution", "")
+    safe_q = q.get("question_text", "").replace('"', "'").replace("\n", " ")[:85]
+    safe_s = sol_text.replace('"', "'").replace("\n", " ")[:95]
+    safe_a = f"Correct Answer is Option {chr(65+corr_idx)}: {corr_opt}".replace('"', "'")[:85]
+    uid = f"{key_prefix}_{idx}"
+    sc_open = "<" + "script>"
+    sc_close = "<" + "/script>"
+
+    lines = [
+        '<div style="background:#090d16;border:2px solid #38bdf8;border-radius:12px;padding:12px;color:#f8fafc;font-family:system-ui,sans-serif;">',
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">',
+        f'<span style="color:#38bdf8;font-weight:700;font-size:13px;">🤖 AI Tutor Blackboard Video — Q{idx+1}</span>',
+        f'<button id="play_{uid}" style="background:#38bdf8;color:#090d16;border:none;padding:5px 14px;border-radius:6px;font-weight:800;cursor:pointer;">▶ Play AI Video + Voice</button>',
+        '</div>',
+        f'<canvas id="cv_{uid}" width="680" height="185" style="width:100%;background:#0f172a;border-radius:8px;border:1px solid #1e293b;"></canvas>',
+        '</div>',
+        sc_open,
+        '(function(){',
+        f'  const c = document.getElementById("cv_{uid}");',
+        '  const ctx = c.getContext("2d");',
+        f'  const slides = ["STEP 1 (Problem): {safe_q}...", "STEP 2 (Logic): {safe_s}...", "STEP 3 (Answer): {safe_a}"];',
+        '  let step = 0, timer = null;',
+        '  function draw(s) {',
+        '    ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, c.width, c.height);',
+        '    ctx.fillStyle = "#d4af37"; ctx.font = "bold 14px sans-serif";',
+        f'    ctx.fillText("AI TUTOR SOLUTION • Q{idx+1} (Slide " + (s+1) + "/3)", 16, 26);',
+        '    ctx.font = "14px sans-serif";',
+        '    for (let i = 0; i <= s; i++) {',
+        '      ctx.fillStyle = i === 2 ? "#4ade80" : "#e2e8f0";',
+        '      ctx.fillText(slides[i], 16, 62 + i * 40);',
+        '    }',
+        '  }',
+        '  draw(0);',
+        f'  document.getElementById("play_{uid}").onclick = function() {{',
+        '    if (timer) clearInterval(timer);',
+        '    step = 0; draw(0);',
+        '    if ("speechSynthesis" in window) {',
+        '      window.speechSynthesis.cancel();',
+        f'      const u = new SpeechSynthesisUtterance("Question {idx+1} solution. {safe_s}. {safe_a}");',
+        '      u.rate = 0.95; window.speechSynthesis.speak(u);',
+        '    }',
+        '    timer = setInterval(() => { step++; if (step < slides.length) draw(step); else clearInterval(timer); }, 2400);',
+        '  };',
+        '})();',
+        sc_close,
+    ]
+    components.html("\n".join(lines), height=250)
 
 def _render_dual_video_and_notes(idx: int, q: dict, key_prefix: str):
     corr_idx = q.get("correct_option_index", 0)
@@ -56,49 +108,7 @@ def _render_dual_video_and_notes(idx: int, q: dict, key_prefix: str):
     )
 
     if tutor_mode.startswith("🤖"):
-        safe_q = q.get("question_text", "").replace('"', "'").replace("\n", " ")
-        safe_s = sol_text.replace('"', "'").replace("\n", " ")
-        safe_a = f"Correct Answer is Option {chr(65+corr_idx)}: {corr_opt}".replace('"', "'")
-        uid = f"{key_prefix}_{idx}"
-        video_html = "\n".join([
-            '<div style="background:#090d16;border:2px solid #38bdf8;border-radius:12px;padding:12px;color:#f8fafc;font-family:system-ui,sans-serif;">',
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">',
-            f'<span style="color:#38bdf8;font-weight:700;font-size:13px;">🤖 AI Tutor Blackboard Video — Q{idx+1}</span>',
-            f'<button id="play_{uid}" style="background:#38bdf8;color:#090d16;border:none;padding:5px 14px;border-radius:6px;font-weight:800;cursor:pointer;">▶ Play AI Video + Voice</button>',
-            '</div>',
-            f'<canvas id="cv_{uid}" width="680" height="185" style="width:100%;background:#0f172a;border-radius:8px;border:1px solid #1e293b;"></canvas>',
-            '</div>',
-            '<script>',
-            '(function(){',
-            f'  const c = document.getElementById("cv_{uid}");',
-            '  const ctx = c.getContext("2d");',
-            f'  const lines = ["STEP 1 (Problem): {safe_q[:85]}...", "STEP 2 (Logic): {safe_s[:95]}...", "STEP 3 (Answer): {safe_a[:85]}"];',
-            '  let step = 0, timer = null;',
-            '  function draw(s) {',
-            '    ctx.fillStyle = "#0f172a"; ctx.fillRect(0, 0, c.width, c.height);',
-            '    ctx.fillStyle = "#d4af37"; ctx.font = "bold 14px sans-serif";',
-            f'    ctx.fillText("AI TUTOR SOLUTION • Q{idx+1} (Slide " + (s+1) + "/3)", 16, 26);',
-            '    ctx.font = "14px sans-serif";',
-            '    for (let i = 0; i <= s; i++) {',
-            '      ctx.fillStyle = i === 2 ? "#4ade80" : "#e2e8f0";',
-            '      ctx.fillText(lines[i], 16, 62 + i * 40);',
-            '    }',
-            '  }',
-            '  draw(0);',
-            f'  document.getElementById("play_{uid}").onclick = function() {{',
-            '    if (timer) clearInterval(timer);',
-            '    step = 0; draw(0);',
-            '    if ("speechSynthesis" in window) {',
-            '      window.speechSynthesis.cancel();',
-            f'      const u = new SpeechSynthesisUtterance("Question {idx+1} solution. {safe_s}. {safe_a}");',
-            '      u.rate = 0.95; window.speechSynthesis.speak(u);',
-            '    }',
-            '    timer = setInterval(() => { step++; if (step < lines.length) draw(step); else clearInterval(timer); }, 2400);',
-            '  };',
-            '})();',
-            '</script>',
-        ])
-        components.html(video_html, height=250)
+        _render_ai_tutor_canvas(idx, q, key_prefix)
     else:
         mj_url = q.get("mj_video_url") or st.session_state.get("mj_faculty_default_video", "")
         if mj_url:
@@ -107,7 +117,7 @@ def _render_dual_video_and_notes(idx: int, q: dict, key_prefix: str):
             st.info(
                 f"👨‍🏫 **MJ Tutor Official Explanation (Mission JEET):**\n\n"
                 f"**Key Concept Breakdown:** {sol_text}\n\n"
-                f"*(Faculty/Admin can attach direct Mission JEET YouTube/MP4 lecture links for any paper inside **🔒 Faculty / Admin Studio**.)*"
+                f"*(Faculty/Admin can attach direct Mission JEET YouTube/MP4 lecture links below.)*"
             )
 
 def _generate_predicted_questions(api_key: str, subject: str, diff_label: str, count: int, lang: str) -> list:
@@ -161,6 +171,3 @@ def render_prahar_prediction_tab(api_key: str, selected_language: str):
         st.markdown(f"### Q{idx+1}. [{badge} | {q.get('archetype_tag', 'PYQ + Ranker Archetype')}]")
         st.markdown(q.get("question_text", ""))
         st.radio("Choose Answer:", q.get("options", []), index=None, key=f"pred_ans_{idx}")
-        with st.expander("✍️ View Handwritten Notes & Solution Video (AI Tutor / MJ Tutor)"):
-            _render_dual_video_and_notes(idx, q, key_prefix="pred")
-
