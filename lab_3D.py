@@ -12,6 +12,10 @@ def _parse_safe_json(raw_text: str):
     return json.loads(cleaned)
 
 def render_interactive_3d_canvas(sim_type: str = "Projectile & Lorentz Force 3D"):
+    sc_src = "<" + 'script src="https://cloudflare.com"></' + "script>"
+    sc_open = "<" + "script>"
+    sc_close = "<" + "/script>"
+
     html_lines = [
         '<div style="background:#0b132b;border:2px solid #d4af37;border-radius:14px;padding:12px;color:#f8fafc;font-family:sans-serif;">',
         '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:8px;">',
@@ -29,8 +33,8 @@ def render_interactive_3d_canvas(sim_type: str = "Projectile & Lorentz Force 3D"
         '<div id="canvas3d" style="width:100%;height:360px;border-radius:10px;overflow:hidden;"></div>',
         '<div style="font-size:12px;color:#cbd5e1;margin-top:6px;">Drag to Rotate 360 • Scroll or Slider to Zoom • <span style="color:#38bdf8;">Blue Arrow: Velocity</span> • <span style="color:#f43f5e;">Red Arrow: Net Force</span></div>',
         '</div>',
-        '<script src="https://cloudflare.com"></script>',
-        '<script>',
+        sc_src,
+        sc_open,
         'const box = document.getElementById("canvas3d");',
         'const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0f172a);',
         'const camera = new THREE.PerspectiveCamera(50, box.clientWidth / 360, 0.1, 1000);',
@@ -41,11 +45,11 @@ def render_interactive_3d_canvas(sim_type: str = "Projectile & Lorentz Force 3D"
         'const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.55, 24, 24), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.3, roughness: 0.3 })); scene.add(sphere);',
         'const velArrow = new THREE.ArrowHelper(new THREE.Vector3(1,1,0).normalize(), sphere.position, 3.5, 0x38bdf8, 0.7, 0.4); scene.add(velArrow);',
         'const forceArrow = new THREE.ArrowHelper(new THREE.Vector3(0,-1,0), sphere.position, 3.0, 0xf43f5e, 0.7, 0.4); scene.add(forceArrow);',
-        'let trailPts = []; const trailGeom = new THREE.BufferGeometry(); const trailLine = new THREE.Line(trailGeom, new THREE.LineBasicMaterial({ color: 0x4ade80 })); scene.add(trailLine);',
+        'let trailPts = new Array(); const trailGeom = new THREE.BufferGeometry(); const trailLine = new THREE.Line(trailGeom, new THREE.LineBasicMaterial({ color: 0x4ade80 })); scene.add(trailLine);',
         'let playing = true, t = 0, rotY = 0.6, rotX = 0.35, dragging = false, prevX = 0, prevY = 0;',
         'const vS = document.getElementById("vSlider"), aS = document.getElementById("aSlider"), zS = document.getElementById("zSlider"), zmS = document.getElementById("zoomSlider");',
-        'function resetSim() { t = 0; trailPts = []; document.getElementById("vVal").innerText = vS.value; document.getElementById("aVal").innerText = aS.value; document.getElementById("zVal").innerText = zS.value; }',
-        '[vS, aS, zS].forEach(el => el.oninput = resetSim);',
+        'function resetSim() { t = 0; trailPts = new Array(); document.getElementById("vVal").innerText = vS.value; document.getElementById("aVal").innerText = aS.value; document.getElementById("zVal").innerText = zS.value; }',
+        'vS.oninput = resetSim; aS.oninput = resetSim; zS.oninput = resetSim;',
         'document.getElementById("btnPlay").onclick = () => playing = !playing;',
         'document.getElementById("btnReset").onclick = () => { rotY = 0.6; rotX = 0.35; zmS.value = 24; resetSim(); };',
         'renderer.domElement.onmousedown = e => { dragging = true; prevX = e.clientX; prevY = e.clientY; };',
@@ -72,12 +76,12 @@ def render_interactive_3d_canvas(sim_type: str = "Projectile & Lorentz Force 3D"
         '  renderer.render(scene, camera);',
         '}',
         'animate();',
-        '</script>',
+        sc_close,
     ]
     components.html("\n".join(html_lines), height=455)
 
 def render_wrong_answer_and_practice(q: dict, user_choice_idx: int, api_key: str, selected_language: str, key_prefix: str = "diag"):
-    opts = q.get("options", [])
+    opts = q.get("options", list())
     corr_idx = q.get("correct_option_index", 0)
     chosen_txt = opts[user_choice_idx] if 0 <= user_choice_idx < len(opts) else "Not Attempted"
     corr_txt = opts[corr_idx] if 0 <= corr_idx < len(opts) else ""
@@ -114,23 +118,18 @@ def render_wrong_answer_and_practice(q: dict, user_choice_idx: int, api_key: str
     if data:
         st.error(f"**Why '{chosen_txt}' Was Incorrect:**\n\n{data.get('why_wrong', '')}")
         st.success("**3 Targeted Practice Questions (Same Concept, New Values):**")
-        for i, pq in enumerate(data.get("similar_questions", []), start=1):
+        for i, pq in enumerate(data.get("similar_questions", list()), start=1):
             st.markdown(f"**Practice Q{i}:** {pq.get('question_text', '')}")
-            pick = st.radio("Select Answer:", pq.get("options", []), index=None, key=f"{cache_key}_pq_{i}")
+            pick = st.radio("Select Answer:", pq.get("options", list()), index=None, key=f"{cache_key}_pq_{i}")
             if pick is not None:
                 c_i = pq.get("correct_option_index", 0)
-                if pq.get("options", []).index(pick) == c_i:
+                if pq.get("options", list()).index(pick) == c_i:
                     st.success(f"Correct! Hint/Concept: {pq.get('short_hint', '')}")
                 else:
                     st.warning(f"Try again! Correct answer is **{pq.get('options', [''])[c_i]}**. Hint: {pq.get('short_hint', '')}")
 
 def render_3d_lab_tab(api_key: str, selected_language: str):
     st.subheader("🧊 Interactive 3D Physics & Vector Concept Lab")
-    sim_choice = st.selectbox(
-        "Choose 3D Simulation Model:",
-        [
-            "3D Projectile Motion & Cross-Field Deflection",
-            "3D Lorentz Force (v x B) Helical Trajectory",
-            "3D Torque & Angular Momentum (r x F)",
-        ],
-        key="sim_3d_model",
+    sim_options = (
+        "3D Projectile Motion & Cross-Field Deflection",
+        "3D Lorentz Force (v x B) Helical Trajectory",
