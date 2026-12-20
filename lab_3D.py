@@ -43,7 +43,7 @@ def render_wrong_answer_and_practice(q: dict, user_idx: int, api_key: str, lang:
             prompt = (f"In {lang}, explain why '{chosen}' is wrong for: {q.get('question_text','')}. "
                       f"Return JSON with keys: 'why_wrong' (string) and 'similar' (list of 3 dicts with question_text, options, correct_option_index, hint).")
             resp = genai.Client(api_key=api_key).models.generate_content(
-                model="gemini-3.5-flash-lite", contents=prompt,
+                model="gemini-2.5-flash", contents=prompt,
                 config=types.GenerateContentConfig(response_mime_type="application/json"))
             st.session_state[ck] = _parse_json(resp.text)
     if ck in st.session_state:
