@@ -1,9 +1,6 @@
-import re
-import json
 import streamlit as st
 import streamlit.components.v1 as components
-from google import genai
-from google.genai import types
+from gemini_helper import ask_gemini
 
 CREATOR_CODES = {
     "PRAHAR27": "Prahar Official", "MISSIONJEET": "Mission JEET", "IITBOMBAY27": "IITB Mentor",
@@ -15,10 +12,6 @@ CREATOR_CODES = {
     "PRAYAS27": "Prayas Dropper", "ARJUNA27": "Arjuna XI", "VIJETA27": "Vijeta Crash",
     "RANKERS27": "Rankers Hub", "TOPPER27": "Topper Notes", "KOTA27": "Kota Pulse", "ISLJEET27": "Inclusive ISL JEE"
 }
-
-def _parse_json(raw: str):
-    c = raw.strip().replace("```json", "").replace("```", "").strip()
-    return json.loads(re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r'\\\\', c))
 
 def _render_solution_box(idx: int, q: dict):
     c_idx, opts, sol = q.get("correct_option_index", 0), q.get("options", list()), q.get("step_by_step_solution", "")
@@ -53,11 +46,7 @@ def render_prahar_prediction_tab(api_key: str, selected_language: str):
     diff = c2.selectbox("Difficulty:", ["Easy (JEE Main + NCERT)", "Moderate (2021-2027 NTA Shift)", "Hard (JEE Adv + Irodov/BlackBook)"], key="p_diff")
     code = c3.text_input("Creator Referral Code:", placeholder="e.g. PRAHAR27").strip().upper()
     q_count = 25 if code in CREATOR_CODES else 5
-
-    if code in CREATOR_CODES:
-        st.success(f"Creator Code **{code}** ({CREATOR_CODES[code]}) Active! **25-Q Paper Unlocked.**")
-    else:
-        st.info("Free Mode: **5 Predicted Questions** (Enter Creator Code for **25-Q Paper**).")
+    st.success(f"Creator Code **{code}** ({CREATOR_CODES[code]}) Active! **25-Q Paper Unlocked.**") if code in CREATOR_CODES else st.info("Free Mode: **5 Predicted Questions** (Enter Creator Code for **25-Q Paper**).")
 
     if st.button(f"Generate {q_count}-Q Predicted Set", type="primary", key="p_gen") and api_key:
         with st.spinner(f"Running 5-Signal Prediction Engine in {selected_language}..."):
@@ -65,13 +54,7 @@ def render_prahar_prediction_tab(api_key: str, selected_language: str):
                 f"Create {q_count} original copyright-safe JEE questions for {subj} ({diff}) in {selected_language}. "
                 f"Return JSON list of dicts: tier, archetype_tag, question_text, options (4 strings), correct_option_index (0-3), step_by_step_solution."
             )
-            with genai.Client(api_key=api_key) as client:
-                resp = client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=prompt,
-                    config=types.GenerateContentConfig(response_mime_type="application/json"),
-                )
-                st.session_state["prahar_pred_qs"] = _parse_json(resp.text)
+            st.session_state["prahar_pred_qs"] = ask_gemini(api_key, prompt, json_mode=True)
 
     for idx, q in enumerate(st.session_state.get("prahar_pred_qs", list())):
         st.markdown(f"### Q{idx+1}. [{q.get('tier', 'Tier A')} | {q.get('archetype_tag', 'PYQ Archetype')}]")
