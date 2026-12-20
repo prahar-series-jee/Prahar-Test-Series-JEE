@@ -48,11 +48,12 @@ def render_prahar_prediction_tab(api_key: str, selected_language: str):
     q_count = 25 if code in CREATOR_CODES else 5
     st.success(f"Creator Code **{code}** ({CREATOR_CODES[code]}) Active! **25-Q Paper Unlocked.**") if code in CREATOR_CODES else st.info("Free Mode: **5 Predicted Questions** (Enter Creator Code for **25-Q Paper**).")
 
-    if st.button(f"Generate {q_count}-Q Predicted Set", type="primary", key="p_gen") and api_key:
+        if st.button(f"Generate {q_count}-Q Predicted Set", type="primary", key="p_gen") and api_key:
         with st.spinner(f"Running 5-Signal Prediction Engine in {selected_language}..."):
+            client = genai.Client(api_key=api_key)
             prompt = (f"Create {q_count} original copyright-safe JEE questions for {subj} ({diff}) in {selected_language}. "
                       f"Return JSON list of dicts: tier, archetype_tag, question_text, options (4 strings), correct_option_index (0-3), step_by_step_solution.")
-            resp = genai.Client(api_key=api_key).models.generate_content(
+            resp = client.models.generate_content(
                 model="gemini-2.5-flash", contents=prompt,
                 config=types.GenerateContentConfig(response_mime_type="application/json"))
             st.session_state["prahar_pred_qs"] = _parse_json(resp.text)
