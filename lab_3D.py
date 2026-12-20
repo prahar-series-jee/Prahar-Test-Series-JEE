@@ -38,11 +38,12 @@ def render_wrong_answer_and_practice(q: dict, user_idx: int, api_key: str, lang:
     opts, c_idx = q.get("options", list()), q.get("correct_option_index", 0)
     chosen = opts[user_idx] if 0 <= user_idx < len(opts) else "Skipped"
     ck = f"{key_prefix}_fix_{hash(q.get('question_text',''))}_{user_idx}_{lang}"
-    if st.button("🔍 Diagnose Mistake + 3 Similar JEE Questions", key=f"b_{ck}", type="primary") and api_key:
+        if st.button("🔍 Diagnose Mistake + 3 Similar JEE Questions", key=f"b_{ck}", type="primary") and api_key:
         with st.spinner(f"Analyzing trap & creating 3 practice questions in {lang}..."):
+            client = genai.Client(api_key=api_key)
             prompt = (f"In {lang}, explain why '{chosen}' is wrong for: {q.get('question_text','')}. "
                       f"Return JSON with keys: 'why_wrong' (string) and 'similar' (list of 3 dicts with question_text, options, correct_option_index, hint).")
-            resp = genai.Client(api_key=api_key).models.generate_content(
+            resp = client.models.generate_content(
                 model="gemini-2.5-flash", contents=prompt,
                 config=types.GenerateContentConfig(response_mime_type="application/json"))
             st.session_state[ck] = _parse_json(resp.text)
