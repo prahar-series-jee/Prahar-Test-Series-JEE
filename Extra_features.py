@@ -1,4 +1,5 @@
-import re, json
+import re
+import json
 import streamlit as st
 from google import genai
 from google.genai import types
@@ -12,13 +13,19 @@ def render_formula_flashcards_tab(api_key: str, selected_language: str):
     c1, c2 = st.columns(2)
     subj = c1.selectbox("Subject:", ["Physics", "Chemistry", "Mathematics"], key="ff_subj")
     chap = c2.text_input("Chapter Name:", value="Electrostatics & Capacitors", key="ff_chap")
+
     if st.button("Generate 6 High-Yield Formula & Trap Cards", type="primary", key="ff_btn") and api_key:
         with st.spinner(f"Creating flashcards in {selected_language}..."):
-            prompt = (f"Create 6 JEE Main+Adv formula & NTA trap flashcards for {subj} - {chap} in {selected_language}. "
-                      f"Return JSON list of dicts: title, formula, nta_trap, quick_trick.")
-            resp = genai.Client(api_key=api_key).models.generate_content(
-                model="gemini-2.5-flash", contents=prompt,
-                config=types.GenerateContentConfig(response_mime_type="application/json"))
+            client = genai.Client(api_key=api_key)
+            prompt = (
+                f"Create 6 JEE Main+Adv formula & NTA trap flashcards for {subj} - {chap} in {selected_language}. "
+                f"Return JSON list of dicts: title, formula, nta_trap, quick_trick."
+            )
+            resp = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json"),
+            )
             st.session_state["ff_cards"] = _parse_json(resp.text)
 
     for i, card in enumerate(st.session_state.get("ff_cards", list()), 1):
@@ -31,6 +38,7 @@ def render_doubt_portal_tab(api_key: str, guest_uid: str, selected_language: str
     st.subheader("🤖 24x7 AI Doubt Portal (10 Free Doubts/Day + Solution Vault)")
     used = st.session_state.get("doubts_used_today", 0)
     st.caption(f"Daily Quota: **{10 - used} / 10 Free Doubts Remaining** • Language: **{selected_language}**")
+
     doubt_txt = st.text_area("Type or paste your JEE Physics/Chemistry/Maths doubt:", key="dp_txt")
     doubt_img = st.file_uploader("Or upload question photo/screenshot:", type=["png", "jpg", "jpeg"], key="dp_img")
 
@@ -41,10 +49,11 @@ def render_doubt_portal_tab(api_key: str, guest_uid: str, selected_language: str
             st.warning("Please enter a doubt or upload an image first.")
         else:
             with st.spinner(f"Mission JEET AI Tutor solving in {selected_language}..."):
+                client = genai.Client(api_key=api_key)
                 contents = [f"Solve this JEE doubt step-by-step in {selected_language} with final answer & trap warning:\n{doubt_txt}"]
                 if doubt_img:
                     contents.append(types.Part.from_bytes(data=doubt_img.getvalue(), mime_type=doubt_img.type))
-                resp = genai.Client(api_key=api_key).models.generate_content(model="gemini-2.5-flash", contents=contents)
+                resp = client.models.generate_content(model="gemini-2.5-flash", contents=contents)
                 st.session_state["doubts_used_today"] = used + 1
                 vault = st.session_state.get("doubt_vault", list())
                 vault.insert(0, {"q": doubt_txt or "Image Doubt", "a": resp.text})
