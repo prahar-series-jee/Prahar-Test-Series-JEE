@@ -1,3 +1,5 @@
+import re
+import json
 import uuid
 import streamlit as st
 from google import genai
@@ -19,7 +21,10 @@ with st.sidebar:
     st.markdown("## 🎯 PRAHAR TEST SERIES")
     st.caption("Mission JEET • All-India JEE 2027 Portal")
     st.info(f"🆔 Student ID: **{st.session_state['guest_uid']}**")
-    lang = st.selectbox("🌐 Medium / Language:", ["English", "Hindi", "Hinglish", "Marathi", "Bengali", "Tamil", "Telugu", "Gujarati", "Kannada", "Malayalam", "Punjabi", "Odia"])
+    lang = st.selectbox("🌐 Medium / Language:", [
+        "English", "Hindi", "Hinglish", "Marathi", "Bengali", "Tamil",
+        "Telugu", "Gujarati", "Kannada", "Malayalam", "Punjabi", "Odia"
+    ])
     isl_mode = st.toggle("🤟 Indian Sign Language (ISL) Visual Gloss")
 
 st.title("🎯 PRAHAR TEST SERIES 2027 — Mission JEET")
@@ -41,21 +46,34 @@ with tabs[0]:
     c1, c2 = st.columns(2)
     exam = c1.selectbox("Exam Mode:", ["JEE Main (90 Qs / 300 Marks)", "JEE Advanced (Paper 1 & 2)"], key="m_ex")
     subj = c2.selectbox("Subject:", ["Physics", "Chemistry", "Mathematics", "Full PCM"], key="m_su")
+
     if st.button("🚀 Start Live CBT Mock Question Set", type="primary", key="m_go") and api_key:
         with st.spinner(f"Generating NTA-pattern {subj} paper in {lang}..."):
-            p = f"Create 5 original {exam} {subj} questions in {lang}. Return JSON list: question_text, options (4 strings), correct_option_index (0-3), step_by_step_solution."
-            r = genai.Client(api_key=api_key).models.generate_content(model="gemini-2.5-flash", contents=p, config=types.GenerateContentConfig(response_mime_type="application/json"))
-            import re, json
-            st.session_state["mock_qs"] = json.loads(re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r'\\\\', r.text.strip().replace("```json","").replace("```","").strip()))
+            client = genai.Client(api_key=api_key)
+            prompt = (
+                f"Create 5 original {exam} {subj} questions in {lang}. "
+                f"Return JSON list of dicts: question_text, options (4 strings), correct_option_index (0-3), step_by_step_solution."
+            )
+            resp = client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json"),
+            )
+            cleaned = resp.text.strip().replace("```json", "").replace("```", "").strip()
+            cleaned = re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r'\\\\', cleaned)
+            st.session_state["mock_qs"] = json.loads(cleaned)
+
     for i, q in enumerate(st.session_state.get("mock_qs", list())):
-        st.markdown(f"**Q{i+1}.** {q.get('question_text','')}")
+        st.markdown(f"**Q{i+1}.** {q.get('question_text', '')}")
         pick = st.radio("Select:", q.get("options", list()), index=None, key=f"mq_{i}")
         with st.expander("✍️ View Handwritten Notes & Video Solution"):
             from prahar_prediction import _render_solution_box
             _render_solution_box(i + 100, q)
-        if pick and q.get("options", list()).index(pick) != q.get("correct_option_index", 0):
-            from lab_3d import render_wrong_answer_and_practice
-            render_wrong_answer_and_practice(q, q.get("options", list()).index(pick), api_key, lang, f"mk_{i}")
+        if pick:
+            chosen_idx = q.get("options", list()).index(pick)
+            if chosen_idx != q.get("correct_option_index", 0):
+                from lab_3d import render_wrong_answer_and_practice
+                render_wrong_answer_and_practice(q, chosen_idx, api_key, lang, f"mk_{i}")
 
 with tabs[1]:
     try:
