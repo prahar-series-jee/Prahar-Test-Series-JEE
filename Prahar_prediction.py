@@ -37,7 +37,7 @@ def _render_solution_box(idx: int, q: dict):
         window.speechSynthesis.speak(new SpeechSynthesisUtterance("Question {idx+1}. {safe_s}. Option {chr(65+c_idx)}"));}}}};{s2}""", height=120)
     else:
         mj_url = q.get("mj_video_url") or st.session_state.get("mj_faculty_default_video", "")
-        st.video(mj_url) if mj_url else st.info(f"👨‍🏫 **MJ Tutor (Mission JEET):** {sol}\n\n*(Admin can attach MJ Tutor video URL below.)*")
+        st.video(mj_url) if mj_url else st.info(f"👨‍🏫 **MJ Tutor (Mission JEET):** {sol}")
 
 def render_prahar_prediction_tab(api_key: str, selected_language: str):
     st.subheader("🎯 Prahar Prediction Series (2010–2027 PYQs + Ranker Archetypes)")
@@ -53,7 +53,7 @@ def render_prahar_prediction_tab(api_key: str, selected_language: str):
             prompt = (f"Create {q_count} original copyright-safe JEE questions for {subj} ({diff}) in {selected_language}. "
                       f"Return JSON list of dicts: tier, archetype_tag, question_text, options (4 strings), correct_option_index (0-3), step_by_step_solution.")
             resp = genai.Client(api_key=api_key).models.generate_content(
-                model="gemini-3.5-flash-lite", contents=prompt,
+                model="gemini-2.5-flash", contents=prompt,
                 config=types.GenerateContentConfig(response_mime_type="application/json"))
             st.session_state["prahar_pred_qs"] = _parse_json(resp.text)
 
@@ -63,12 +63,3 @@ def render_prahar_prediction_tab(api_key: str, selected_language: str):
         st.radio("Select Option:", q.get("options", list()), index=None, key=f"pa_{idx}")
         with st.expander("✍️ Handwritten Notes & Video Solution (By AI Tutor / By MJ Tutor)"):
             _render_solution_box(idx, q)
-
-    with st.expander("🔒 Faculty / Admin MJ Tutor Video & PDF Linker"):
-        pwd = st.text_input("Admin Password:", type="password", key="p_pwd")
-        sec = st.secrets.get("ADMIN_PASSWORD", "")
-        if sec and pwd and hmac.compare_digest(str(pwd), str(sec)):
-            url = st.text_input("Default MJ Tutor Video URL (YouTube / MP4):")
-            if url:
-                st.session_state["mj_faculty_default_video"] = url
-                st.success("MJ Tutor Video URL saved!")
