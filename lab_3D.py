@@ -1,4 +1,5 @@
-import re, json
+import re
+import json
 import streamlit as st
 import streamlit.components.v1 as components
 from google import genai
@@ -37,32 +38,40 @@ def render_interactive_3d_canvas(sim_type: str = "3D Projectile & Lorentz Force"
 def render_wrong_answer_and_practice(q: dict, user_idx: int, api_key: str, lang: str, key_prefix: str = "diag"):
     opts, c_idx = q.get("options", list()), q.get("correct_option_index", 0)
     chosen = opts[user_idx] if 0 <= user_idx < len(opts) else "Skipped"
-    ck = f"{key_prefix}_fix_{hash(q.get('question_text',''))}_{user_idx}_{lang}"
-        if st.button("🔍 Diagnose Mistake + 3 Similar JEE Questions", key=f"b_{ck}", type="primary") and api_key:
+    ck = f"{key_prefix}_fix_{hash(q.get('question_text', ''))}_{user_idx}_{lang}"
+    if st.button("🔍 Diagnose Mistake + 3 Similar JEE Questions", key=f"b_{ck}", type="primary") and api_key:
         with st.spinner(f"Analyzing trap & creating 3 practice questions in {lang}..."):
-            client = genai.Client(api_key=api_key)
-            prompt = (f"In {lang}, explain why '{chosen}' is wrong for: {q.get('question_text','')}. "
-                      f"Return JSON with keys: 'why_wrong' (string) and 'similar' (list of 3 dicts with question_text, options, correct_option_index, hint).")
-            resp = client.models.generate_content(
-                model="gemini-2.5-flash", contents=prompt,
-                config=types.GenerateContentConfig(response_mime_type="application/json"))
-            st.session_state[ck] = _parse_json(resp.text)
+            prompt = (
+                f"In {lang}, explain why '{chosen}' is wrong for: {q.get('question_text', '')}. "
+                f"Return JSON with keys: 'why_wrong' (string) and 'similar' (list of 3 dicts with question_text, options, correct_option_index, hint)."
+            )
+            with genai.Client(api_key=api_key) as client:
+                resp = client.models.generate_content(
+                    model="gemini-2.5-flash",
+                    contents=prompt,
+                    config=types.GenerateContentConfig(response_mime_type="application/json"),
+                )
+                st.session_state[ck] = _parse_json(resp.text)
+
     if ck in st.session_state:
         d = st.session_state[ck]
         st.error(d.get("why_wrong", ""))
         for i, pq in enumerate(d.get("similar", list()), 1):
-            st.markdown(f"**Practice Q{i}:** {pq.get('question_text','')}")
+            st.markdown(f"**Practice Q{i}:** {pq.get('question_text', '')}")
             ans = st.radio("Pick:", pq.get("options", list()), index=None, key=f"{ck}_p{i}")
             if ans:
                 ok = pq.get("options", list()).index(ans) == pq.get("correct_option_index", 0)
-                st.success(f"Correct! {pq.get('hint','')}") if ok else st.warning(f"Try again! Hint: {pq.get('hint','')}")
+                st.success(f"Correct! {pq.get('hint', '')}") if ok else st.warning(f"Try again! Hint: {pq.get('hint', '')}")
 
 def render_3d_lab_tab(api_key: str, selected_language: str):
     st.subheader("🧊 Interactive 3D Physics & Vector Concept Lab")
     sim = st.selectbox("Select 3D Model:", ["3D Projectile & Cross-Field", "3D Lorentz Force (v x B)", "3D Torque (r x F)"])
     render_interactive_3d_canvas(sim)
-    sq = {"question_text": "Particle projected at 12 m/s, 45 deg in XY-plane with uniform +Z field. Horizontal X-range:",
-          "options": ["Increases", "Remains independent of Z-field", "Becomes zero", "Doubles"], "correct_option_index": 1}
+    sq = {
+        "question_text": "Particle projected at 12 m/s, 45 deg in XY-plane with uniform +Z field. Horizontal X-range:",
+        "options": ["Increases", "Remains independent of Z-field", "Becomes zero", "Doubles"],
+        "correct_option_index": 1,
+    }
     st.markdown(f"**Quick Concept Check:** {sq['question_text']}")
     pick = st.radio("Your Answer:", sq["options"], index=None, key="lab3d_q")
     if pick:
