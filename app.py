@@ -47,14 +47,15 @@ with tabs[0]:
     exam = c1.selectbox("Exam Mode:", ["JEE Main (90 Qs / 300 Marks)", "JEE Advanced (Paper 1 & 2)"], key="m_ex")
     subj = c2.selectbox("Subject:", ["Physics", "Chemistry", "Mathematics", "Full PCM"], key="m_su")
 
-    if st.button("🚀 Start Live CBT Mock Question Set", type="primary", key="m_go") and api_key:
+        if st.button("🚀 Start Live CBT Mock Question Set", type="primary", key="m_go") and api_key:
         with st.spinner(f"Generating NTA-pattern {subj} paper in {lang}..."):
-            client = genai.Client(api_key=api_key)
+            from gemini_helper import ask_gemini
             prompt = (
                 f"Create 5 original {exam} {subj} questions in {lang}. "
                 f"Return JSON list of dicts: question_text, options (4 strings), correct_option_index (0-3), step_by_step_solution."
             )
-            resp = client.models.generate_content(
+            st.session_state["mock_qs"] = ask_gemini(api_key, prompt, json_mode=True)
+        resp = client.models.generate_content(
                 model="gemini-2.5-flash",
                 contents=prompt,
                 config=types.GenerateContentConfig(response_mime_type="application/json"),
