@@ -1,296 +1,474 @@
 import os
 import re
-import json
+import html
+import time
 import uuid
-import hmac
-from datetime import datetime, timezone, timedelta
+from datetime import datetime
 import streamlit as st
 import streamlit.components.v1 as components
-from google import genai
-from google.genai import types
+import database as db
+import ui_tabs
+import theme
+import prahar_prediction
+import lab_3d
+import extra_features as ef
+from manim_engine import VOICE_MAP
 
-try:
-    import database as db
-except ModuleNotFoundError:
-    class db:
-        @staticmethod
-        def get_saved_test_names():
-            return []
-        @staticmethod
-        def get_test_questions(name):
-            return []
-
-try:
-    import ui_tabs
-except ModuleNotFoundError:
-    class ui_tabs:
-        @staticmethod
-        def render_planner_tab():
-            st.info("Smart Revision Planner: upload ui_tabs.py to your GitHub root folder.")
-        @staticmethod
-        def render_rank_tab():
-            st.info("All-India Rank Leaderboard: upload ui_tabs.py to your GitHub root folder.")
-        @staticmethod
-        def render_admin_tab(api_key, admin_secret):
-            st.info("Faculty / Admin Studio: upload ui_tabs.py to your GitHub root folder.")
-
-try:
-    import theme
-except ModuleNotFoundError:
-    class theme:
-        @staticmethod
-        def inject_prahar_motion_theme():
-            pass
-
-try:
-    import prahar_prediction
-except ModuleNotFoundError:
-    class prahar_prediction:
-        @staticmethod
-        def render_prahar_prediction_tab(api_key, selected_language):
-            st.info("Prahar Prediction Series: upload prahar_prediction.py to your GitHub root folder.")
-
-try:
-    import lab_3d
-except ModuleNotFoundError:
-    class lab_3d:
-        @staticmethod
-        def render_3d_lab_tab(api_key, selected_language):
-            st.info("3D Concept Lab: upload lab_3d.py to your GitHub root folder.")
-        @staticmethod
-        def render_wrong_answer_and_practice(*args, **kwargs):
-            pass
-
-try:
-    import extra_features as ef
-except ModuleNotFoundError:
-    class ef:
-        @staticmethod
-        def render_formula_flashcards_tab(api_key, selected_language):
-            st.info("Formula Flashcards & Trap Revision: upload extra_features.py to your GitHub root folder.")
-        @staticmethod
-        def render_doubt_portal_tab(api_key, guest_uid, selected_language):
-            st.info("AI Doubt Portal: upload extra_features.py to your GitHub root folder.")
+db.init_db()
+os.makedirs("knowledge_base", exist_ok=True)
 
 st.set_page_config(
-    page_title="Prahar Test Series | Free JEE Main & Advanced CBT",
-    page_icon="🎯",
-    layout="wide",
-    initial_sidebar_state="expanded",
+    page_title="PRAHAR TEST SERIES | All-India JEE CBT & Mission JEET AI Engine",
+    layout="wide"
 )
 
 if "guest_uid" not in st.session_state:
-    st.session_state.guest_uid = str(uuid.uuid4())[:8]
+    st.session_state.guest_uid = f"aspirant_{uuid.uuid4().hex[:8]}"
+
 if "human_verified" not in st.session_state:
     st.session_state.human_verified = False
 
-api_key = st.secrets.get("GEMINI_API_KEY", os.environ.get("GEMINI_API_KEY", ""))
-ADMIN_SECRET = st.secrets.get("ADMIN_PASSWORD", os.environ.get("ADMIN_PASSWORD", ""))
 
-with st.sidebar:
-    st.markdown("## 🎯 PRAHAR TEST SERIES")
-    st.caption("By Mission JEET • 100% Free Forever • Zero Login")
-    selected_language = st.selectbox(
-        "🌐 Preferred Language:",
-        ["English", "Hindi (हिन्दी)", "Bengali (বাংলা)", "Marathi (मराठी)", "Telugu (తెలుగు)", "Tamil (தமிழ்)", "Gujarati (ગુજરાતી)", "Kannada (ಕನ್ನಡ)"],
-        index=0,
-    )
-    st.success(f"Guest Aspirant ID: `PRAHAR-{st.session_state.guest_uid.upper()}`")
-    if not api_key:
-        st.warning("Add `GEMINI_API_KEY` in Streamlit Secrets to activate AI question generation.")
+def clean_input_text(raw: str, max_len: int = 60) -> str:
+    if not raw:
+        return ""
+    stripped = re.sub(r"<[^>]*?>", "", str(raw)).strip()
+    return html.escape(stripped)[:max_len]
+
+
+DAILY_QUOTES = (
+    "Every numerical you solve today brings IIT one step closer. Keep pushing!",
+    "Consistency beats intensity—2 hours of deep PCM practice daily builds AIR < 500.",
+    "Don't fear tough Irodov or Black Book problems; every mistake today saves +4 marks on exam day.",
+    "Your rank is decided in the quiet hours when nobody is watching. Stay locked in!",
+    "Concept clarity first, speed second, accuracy always. You are built for IIT!",
+    "One more revision cycle, one more mock analysis—turn your weak chapter into your weapon.",
+    "Greatness in JEE isn't luck; it's disciplined daily Prahar on Physics, Chemistry & Math."
+)
+
+
+def get_daily_motivation() -> str:
+    day_index = datetime.now().timetuple().tm_yday % len(DAILY_QUOTES)
+    return DAILY_QUOTES[day_index]
+
+
+st.markdown("""
+    <style>
+    div[data-testid="stPopover"] {
+        position: fixed !important;
+        bottom: 24px !important;
+        right: 26px !important;
+        z-index: 99999 !important;
+    }
+    div[data-testid="stPopover"] > button {
+        background: linear-gradient(135deg, #1E3A8A, #0F172A) !important;
+        color: #FACC15 !important;
+        border: 2px solid #D4AF37 !important;
+        border-radius: 999px !important;
+        padding: 10px 22px !important;
+        font-weight: 700 !important;
+        font-size: 15px !important;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+    }
+    </style>
+""", unsafe_allow_html=True)
+
+if os.path.exists("prahar_logo.png"):
+    st.sidebar.image("prahar_logo.png", width=160)
+st.sidebar.markdown("### ⚔️ PRAHAR TEST SERIES")
+st.sidebar.caption("100% Free • Zero Signup • 24/7 Protected")
+st.sidebar.divider()
+
+st.sidebar.markdown("#### 🎨 Portal Theme")
+theme_choice = st.sidebar.selectbox(
+    "Choose Display Theme:",
+    ["System (Default)", "Light Mode", "Dark Mode"],
+    index=0
+)
+
+if theme_choice == "Light Mode":
+    st.markdown("""
+        <style>
+        :root {
+            --primary-color: #1E3A8A;
+            --background-color: #FFFFFF;
+            --secondary-background-color: #F1F5F9;
+            --text-color: #0F172A;
+        }
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stHeader"] {
+            background-color: #FFFFFF !important;
+            color: #0F172A !important;
+        }
+        [data-testid="stSidebar"], [data-testid="stSidebar"] > div {
+            background-color: #F1F5F9 !important;
+            color: #0F172A !important;
+        }
+        .stTextInput input, .stSelectbox div[data-baseweb="select"] > div, .stTextArea textarea, [data-testid="stExpander"], [data-testid="stVerticalBlockBorderWrapper"] {
+            background-color: #F8FAFC !important;
+            color: #0F172A !important;
+            border-color: #CBD5E1 !important;
+        }
+        h1, h2, h3, h4, p, label, span, div {
+            color: #0F172A;
+        }
+        .stButton button[kind="primary"] {
+            background-color: #1E3A8A !important;
+            color: #FFFFFF !important;
+        }
+        .stButton button[kind="primary"] p, .stButton button[kind="primary"] span {
+            color: #FFFFFF !important;
+        }
+        </style>
+    """, unsafe_allow_html=True)
+elif theme_choice == "Dark Mode":
+    st.markdown("""
+        <style>
+        :root {
+            --primary-color: #D4AF37;
+            --background-color: #0B132B;
+            --secondary-background-color: #1C2541;
+            --text-color: #F8FAFC;
+        }
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], [data-testid="stHeader"] {
+            background-color: #0B132B !important;
+            color: #F8FAFC !important;
+        }
+        [data-testid="stSidebar"], [data-testid="stSidebar"] > div {
+            background-color: #111827 !important;
+            color: #F8FAFC !important;
+        }
+        .stTextInput input, .stSelectbox div[data-baseweb="select"] > div, .stTextArea textarea, [data-testid="stExpander"], [data-testid="stVerticalBlockBorderWrapper"] {
+            background-color: #1C2541 !important;
+            color: #F8FAFC !important;
+            border-color: #334155 !important;
+        }
+        h1, h2, h3, h4, p, label, span {
+            color: #F8FAFC !important;
+        }
+        </style>
+    """, unsafe_allow_html=True)
+
+st.sidebar.markdown("#### 🌐 Language & Deaf Access (ISL)")
+selected_language = st.sidebar.selectbox(
+    "Explanation Language / ISL:",
+    list(VOICE_MAP.keys()),
+    index=0
+)
+st.sidebar.divider()
+
+api_key = ""
+try:
+    api_key = st.secrets.get("GEMINI_API_KEY", "")
+except Exception:
+    api_key = os.environ.get("GEMINI_API_KEY", "")
+
+if not api_key:
+    api_key = st.sidebar.text_input("🔑 Enter Gemini API Key:", type="password")
+
+if api_key:
+    st.sidebar.success("✅ API Key Loaded")
+
+try:
+    ADMIN_SECRET = st.secrets.get("ADMIN_PASSWORD", "prahar2026")
+except Exception:
+    ADMIN_SECRET = os.environ.get("ADMIN_PASSWORD", "prahar2026")
+
 
 def render_floating_jee_countdown():
-    target_iso = "2027-01-22T09:00:00+05:30"
-    exam_badge = "JEE MAIN 2027 SESSION 1"
-    quote_today = "Every tough mock question you solve today saves 4 marks on exam day."
-    components.html(
-        f"""
-        <div style="background: linear-gradient(135deg, #0B132B, #1E293B); border: 2px solid #D4AF37; border-radius: 12px; padding: 12px 16px; color: #F8FAFC; font-family: system-ui, sans-serif;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                <span style="color:#FACC15; font-weight:700; font-size:13px;">🎯 NEXT EXAM: {exam_badge}</span>
-                <span id="jee-timer" style="font-size:18px; font-weight:800; color:#4ADE80; letter-spacing:0.5px;">Loading timer...</span>
-            </div>
-            <div style="margin-top:6px; font-size:12.5px; color:#E2E8F0; font-style:italic;">💡 Daily Motivation: "{quote_today}"</div>
-        </div>
-        <script>
-        const targetTime = new Date("{target_iso}").getTime();
-        function updateClock() {{
-            const now = new Date().getTime();
-            const diff = Math.max(0, targetTime - now);
-            const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-            const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
-            const mins = Math.floor((diff / (1000 * 60)) % 60);
-            const secs = Math.floor((diff / 1000) % 60);
-            document.getElementById("jee-timer").innerText = days + "d : " + String(hours).padStart(2,'0') + "h : " + String(mins).padStart(2,'0') + "m : " + String(secs).padStart(2,'0') + "s";
-        }}
-        updateClock();
-        setInterval(updateClock, 1000);
-        </script>
-        """,
-        height=96,
-    )
+    with st.expander("⏳ Live Next JEE Exam Countdown & Daily Motivation (Select Your Class)", expanded=True):
+        c_cls, c_clock = st.columns([1, 2])
+        student_class = c_cls.selectbox(
+            "Which class are you studying in right now?",
+            [
+                "Class 12 / Dropper (Target: JEE 2027)",
+                "Class 11 (Target: JEE 2028)",
+                "Class 10 Foundation (Target: JEE 2029)"
+            ],
+            key="student_class_selector"
+        )
+        if "2027" in student_class:
+            target_iso = "2027-01-22T09:00:00+05:30"
+            exam_badge = "JEE Main 2027 Session 1"
+        elif "2028" in student_class:
+            target_iso = "2028-01-22T09:00:00+05:30"
+            exam_badge = "JEE Main 2028 Session 1"
+        else:
+            target_iso = "2029-01-22T09:00:00+05:30"
+            exam_badge = "JEE Main 2029 Session 1"
 
-import random
+        quote_today = get_daily_motivation()
+        with c_clock:
+            components.html(f"""
+                <div style="background: linear-gradient(135deg, #0B132B, #1E293B); border: 2px solid #D4AF37; border-radius: 12px; padding: 12px 16px; color: #F8FAFC; font-family: system-ui, sans-serif;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                        <span style="color:#FACC15; font-weight:700; font-size:13px;">🎯 NEXT EXAM: {exam_badge}</span>
+                        <span id="jee-timer" style="font-size:18px; font-weight:800; color:#4ADE80; letter-spacing:0.5px;">Loading timer...</span>
+                    </div>
+                    <div style="margin-top:6px; font-size:12.5px; color:#E2E8F0; font-style:italic;">💡 Daily Motivation: "{quote_today}"</div>
+                </div>
+                <script>
+                const targetTime = new Date("{target_iso}").getTime();
+                function updateClock() {{
+                    const now = new Date().getTime();
+                    const diff = Math.max(0, targetTime - now);
+                    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+                    const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+                    const mins = Math.floor((diff / (1000 * 60)) % 60);
+                    const secs = Math.floor((diff / 1000) % 60);
+                    document.getElementById("jee-timer").innerText = days + "d : " + String(hours).padStart(2,'0') + "h : " + String(mins).padStart(2,'0') + "m : " + String(secs).padStart(2,'0') + "s";
+                }}
+                updateClock();
+                setInterval(updateClock, 1000);
+                </script>
+            """, height=96)
 
-BOT_CHALLENGES = [
-    ("What is the derivative d/dx (x²)?", ["x", "2x", "x²", "2"], "2x"),
-    ("What is the SI unit of Magnetic Flux?", ["Tesla", "Weber", "Henry", "Gauss"], "Weber"),
-    ("What is the hybridization of carbon in Methane (CH₄)?", ["sp", "sp²", "sp³", "dsp²"], "sp³"),
-    ("What is the value of ∫₀¹ 2x dx ?", ["0", "1", "2", "4"], "1"),
-    ("Dimensional formula of Planck's constant (h) matches which quantity?", ["Linear Momentum", "Angular Momentum", "Torque", "Power"], "Angular Momentum"),
-    ("Which acid is known as Oil of Vitriol?", ["HNO₃", "HCl", "H₂SO₄", "H₃PO₄"], "H₂SO₄"),
-    ("What is sin(90° − θ) equal to?", ["sin θ", "cos θ", "tan θ", "−cos θ"], "cos θ"),
-    ("Escape velocity from Earth's surface is approximately:", ["7.9 km/s", "9.8 km/s", "11.2 km/s", "15.0 km/s"], "11.2 km/s"),
-]
 
-PREPREPARED_TESTS = {
-    "📘 Prahar JEE Main 2027 Full-Syllabus Mock #1 (Instant Load)": [
-        {
-            "question_text": "[Physics • Electrostatics] Two point charges +4q and −q are placed at x = 0 and x = d. At what position on the x-axis is the net electric field zero?",
-            "options": ["x = d/2", "x = 2d", "x = −d", "x = d/3"],
-            "correct_option_index": 1,
-            "step_by_step_solution": "Net field E = 0 lies outside the charges closer to the smaller magnitude charge (−q). Setting k(4q)/x² = k(q)/(x−d)² gives 2/x = 1/(x−d) ⇒ x = 2d."
-        },
-        {
-            "question_text": "[Chemistry • Chemical Bonding] Which of the following species has a linear shape according to VSEPR theory?",
-            "options": ["SO₂", "I₃⁻", "H₂O", "ClF₃"],
-            "correct_option_index": 1,
-            "step_by_step_solution": "I₃⁻ has 2 bond pairs and 3 equatorial lone pairs (sp³d hybridization), giving a perfectly linear geometry with 180° bond angle."
-        },
-        {
-            "question_text": "[Mathematics • Definite Integration] Evaluate the definite integral I = ∫₀^(π/2) [sin³x / (sin³x + cos³x)] dx.",
-            "options": ["π/2", "π/4", "π/6", "1/2"],
-            "correct_option_index": 1,
-            "step_by_step_solution": "Using King's Property ∫₀ᵃ f(x)dx = ∫₀ᵃ f(a−x)dx, 2I = ∫₀^(π/2) 1 dx = π/2 ⇒ I = π/4."
-        },
-        {
-            "question_text": "[Physics • Modern Physics] If the kinetic energy of a free electron is doubled, its de Broglie wavelength changes by a factor of:",
-            "options": ["2", "1/2", "1/√2", "√2"],
-            "correct_option_index": 2,
-            "step_by_step_solution": "de Broglie wavelength λ = h / √(2mK). When K becomes 2K, λ' = λ / √2."
-        },
-        {
-            "question_text": "[Chemistry • Thermodynamics] For an isothermal reversible expansion of an ideal gas, which statement is ALWAYS true?",
-            "options": ["ΔU > 0", "ΔH = 0", "q = 0", "w = 0"],
-            "correct_option_index": 1,
-            "step_by_step_solution": "For an ideal gas, internal energy U and enthalpy H depend only on temperature. Since ΔT = 0 in an isothermal process, ΔU = 0 and ΔH = 0."
-        },
-    ],
-    "🔥 Prahar JEE Advanced 2027 Ranker Mock #1 (Instant Load)": [
-        {
-            "question_text": "[Physics • Rotational Mechanics] A uniform solid cylinder of mass M and radius R rolls without slipping down an incline of angle θ. What is its linear acceleration?",
-            "options": ["(2/3)g sinθ", "(5/7)g sinθ", "(1/2)g sinθ", "g sinθ"],
-            "correct_option_index": 0,
-            "step_by_step_solution": "a = g sinθ / (1 + I/MR²). For a solid cylinder, I = (1/2)MR², so a = g sinθ / (1 + 1/2) = (2/3)g sinθ."
-        },
-        {
-            "question_text": "[Chemistry • Organic Mechanisms] Which carbocation exhibits the highest thermodynamic stability?",
-            "options": ["(CH₃)₃C⁺", "C₆H₅CH₂⁺", "(C₆H₅)₃C⁺", "CH₂=CH−CH₂⁺"],
-            "correct_option_index": 2,
-            "step_by_step_solution": "Triphenylmethyl carbocation (C₆H₅)₃C⁺ is stabilized by extensive resonance delocalization across three benzene rings."
-        },
-        {
-            "question_text": "[Mathematics • Limits] Find lim(x→0) [ (1 − cos 2x) / x² ].",
-            "options": ["0", "1", "2", "4"],
-            "correct_option_index": 2,
-            "step_by_step_solution": "1 − cos 2x = 2 sin²x. Thus lim(x→0) [2 (sin x / x)²] = 2(1)² = 2."
-        },
-        {
-            "question_text": "[Physics • Current Electricity] A wire of resistance 16 Ω is melted and drawn into a wire of half its original radius. What is its new resistance?",
-            "options": ["64 Ω", "128 Ω", "256 Ω", "32 Ω"],
-            "correct_option_index": 2,
-            "step_by_step_solution": "Volume stays constant: R ∝ 1/r⁴. Halving radius (r' = r/2) multiplies resistance by 2⁴ = 16 ⇒ 16 × 16 = 256 Ω."
-        },
-        {
-            "question_text": "[Mathematics • Complex Numbers] If |z − 4| = |z − 2|, the locus of z in the Argand plane is:",
-            "options": ["Circle of radius 2", "Straight line Re(z) = 3", "Straight line Im(z) = 3", "Parabola"],
-            "correct_option_index": 1,
-            "step_by_step_solution": "|z − 4| = |z − 2| represents the perpendicular bisector of (2, 0) and (4, 0), which is the vertical line x = Re(z) = 3."
-        },
-    ],
-}
-
-def render_bot_shield_check() -> bool:
+def render_bot_shield_check(scope: str = "test") -> bool:
     if st.session_state.human_verified:
         return True
-    if "bot_q_idx" not in st.session_state:
-        st.session_state.bot_q_idx = random.randrange(len(BOT_CHALLENGES))
-    q_prompt, q_opts, q_ans = BOT_CHALLENGES[st.session_state.bot_q_idx]
-    st.info("🛡️ **Quick 1-Second JEE Anti-Bot Verification** (Refreshes automatically on every page load)")
-    c_cap1, c_cap2 = st.columns([2.2, 1])
-    ans = c_cap1.radio(q_prompt, q_opts, horizontal=True, index=None, key=f"jee_bot_captcha_{st.session_state.bot_q_idx}")
-    if c_cap2.button("✅ Verify & Enter", type="primary"):
-        if ans == q_ans:
+    st.info("🛡️ **Quick 1-Second JEE Anti-Bot Verification** (Protects portal 24/7 without requiring login)")
+    c_cap1, c_cap2 = st.columns([2, 1])
+    ans = c_cap1.radio(
+        "Verify you are a JEE Aspirant: What is the derivative d/dx (x²) ?",
+        ["x", "2x", "x²", "2"],
+        horizontal=True,
+        index=None,
+        key=f"jee_bot_captcha_{scope}"
+    )
+    if c_cap2.button("✅ Verify & Enter", type="primary", key=f"btn_cap_{scope}"):
+        if ans == "2x":
             st.session_state.human_verified = True
             st.rerun()
         else:
-            st.error("Incorrect! Try again or refresh for a new question.")
+            st.error("Select the correct derivative (2x) to verify.")
     return False
-   def _parse_safe_json(raw_text: str):
-    cleaned = raw_text.strip().replace("```json", "").replace("```", "").strip()
-    cleaned = re.sub(r'(?<!\\)\\(?!["\\/bfnrtu])', r'\\\\', cleaned)
-    return json.loads(cleaned)
 
 
 def render_test_tab():
     if not render_bot_shield_check():
         return
 
-    saved_tests = db.get_saved_test_names() if hasattr(db, "get_saved_test_names") else []
-    pre_names = list(PREPREPARED_TESTS.keys())
-    ai_names = ["⚡ Instant AI JEE Main PCM Mock (Live)", "🔥 Instant AI JEE Advanced Mock (Live)"]
-    test_choices = pre_names + saved_tests + ai_names
+    saved_tests = db.get_saved_test_names()
+    if not saved_tests:
+        st.info("No tests published yet. Click the **🔒 Faculty / Admin Studio** tab on the right to build your first JEE test paper.")
+        return
 
     c1, c2, c3 = st.columns(3)
     raw_name = c1.text_input("Your Display Name (No Signup Needed):", value="JEE Aspirant")
-    selected_test = c2.selectbox("Select Free Test Paper:", test_choices)
-    q_num_choice = c3.selectbox("AI Questions Count (For AI Live Tests):", [5, 10, 25], index=0)
+    selected_test = c2.selectbox("Select Free Test Paper:", saved_tests)
+    raw_ref = c3.text_input("Referral Code (Optional):", placeholder="e.g., LAUNCH2027")
 
-    if st.button("🚀 Start Free JEE Mock Test", type="primary"):
-        st.session_state["active_test_name"] = selected_test
-        st.session_state["active_student_name"] = raw_name.strip() or "JEE Aspirant"
-        if selected_test in PREPREPARED_TESTS:
-            qs = PREPREPARED_TESTS[selected_test]
-        elif hasattr(db, "get_test_questions") and selected_test in saved_tests:
-            qs = db.get_test_questions(selected_test) or []
+    display_name = clean_input_text(raw_name, 40) or "JEE Aspirant"
+    ref_code = clean_input_text(raw_ref, 30)
+
+    auto_student_id = f"{display_name.lower().replace(' ', '_')}_{st.session_state.guest_uid}"
+
+    exam_level, questions = db.load_saved_test(selected_test)
+    if not questions:
+        st.warning("Please select a valid test paper or generate a new one in **🔒 Faculty / Admin Studio**.")
+        return
+
+    test_slug = "".join(c if c.isalnum() else "_" for c in str(selected_test))
+
+    if st.session_state.get("active_test") != selected_test:
+        st.session_state.active_test = selected_test
+        st.session_state.submitted = False
+        st.session_state.saved_to_db = False
+        st.session_state.user_answers = {}
+        st.session_state.marked_review = set()
+        st.session_state.current_q = 0
+        st.session_state.start_time = time.time()
+
+    if not st.session_state.get("submitted", False):
+        total_allowed_sec = len(questions) * 180
+        elapsed_sec = int(time.time() - st.session_state.start_time)
+        rem_sec = max(0, total_allowed_sec - elapsed_sec)
+
+        if rem_sec == 0:
+            st.warning("⏰ Time is up! Auto-submitting your exam...")
+            st.session_state.submitted = True
+            st.rerun()
+
+        mins, secs = divmod(rem_sec, 60)
+
+        t1, t2, t3 = st.columns(3)
+        t1.subheader(f"🖥️ {selected_test} ({exam_level})")
+        t2.metric("⏱️ Time Left", f"{mins:02d}:{secs:02d}")
+        t3.metric("📊 Attempted", f"{len(st.session_state.user_answers)} / {len(questions)}")
+        st.divider()
+
+        exam_col, palette_col = st.columns(2)
+        q_idx = st.session_state.current_q
+        q = questions[q_idx]
+
+        box = exam_col.container(border=True)
+        box.caption(f"QUESTION {q_idx + 1} OF {len(questions)}  |  {q['subject']}  |  Source: {q['source_tag']}  |  Marking: +4 / -1")
+        box.markdown(f"#### {q['question_text']}")
+
+        prev_idx = st.session_state.user_answers.get(q_idx, None)
+        choice = box.radio("Select your answer:", q["options"], index=prev_idx, key=f"radio_{test_slug}_{q_idx}")
+        if choice is not None:
+            st.session_state.user_answers[q_idx] = q["options"].index(choice)
+
+        n1, n2, n3, n4 = exam_col.columns(4)
+        if n1.button("⬅️ Prev", disabled=(q_idx == 0), use_container_width=True):
+            st.session_state.current_q -= 1
+            st.rerun()
+
+        if n2.button("Clear", use_container_width=True):
+            st.session_state.user_answers.pop(q_idx, None)
+            st.session_state.marked_review.discard(q_idx)
+            st.rerun()
+
+        if n3.button("🟣 Review & Next", use_container_width=True):
+            st.session_state.marked_review.add(q_idx)
+            if q_idx < len(questions) - 1:
+                st.session_state.current_q += 1
+            st.rerun()
+
+        if q_idx < len(questions) - 1:
+            if n4.button("Save & Next ➡️", type="primary", use_container_width=True):
+                st.session_state.marked_review.discard(q_idx)
+                st.session_state.current_q += 1
+                st.rerun()
         else:
-            qs = []
-            if api_key:
-                with st.spinner(f"Preparing {q_num_choice} NTA-Style JEE Questions in {selected_language}..."):
-                    client = genai.Client(api_key=api_key)
-                    prompt = (
-                        f"Create {q_num_choice} original NTA-style JEE questions for '{selected_test}' in {selected_language}. "
-                        f"Return ONLY a valid JSON array of objects with keys: "
-                        f"question_text, options (array of 4 strings), correct_option_index (0-3), step_by_step_solution."
-                    )
-                    try:
-                        resp = client.models.generate_content(
-                            model="gemini-3.5-flash-lite",
-                            contents=prompt,
-                            config=types.GenerateContentConfig(response_mime_type="application/json"),
-                        )
-                        qs = parse_safe_json(resp.text)
-                    except Exception as err:
-                        st.error(f"Could not load questions: {err}")
-        st.session_state["active_test_qs"] = qs
+            if n4.button("✅ Submit", type="primary", use_container_width=True):
+                st.session_state.submitted = True
+                st.rerun()
 
-    questions = st.session_state.get("active_test_qs", [])
-    if questions:
-        st.markdown(f"### 📝 {st.session_state.get('active_test_name')} — {len(questions)} Questions")
-        user_answers = {}
-        for idx, q in enumerate(questions):
-            st.markdown(f"**Q{idx+1}.** {q.get('question_text', '')}")
-            choice = st.radio("Select Option:", q.get("options", []), index=None, key=f"cbt_q_{st.session_state.get('active_test_name')}_{idx}")
-            if choice is not None:
-                user_answers[idx] = q.get("options", []).index(choice)
+        p_box = palette_col.container(border=True)
+        p_box.markdown("#### 🧭 NTA Question Palette")
+        p_box.caption("🟢 Answered  |  🟣 Marked for Review  |  ⚪ Unanswered")
+        p_cols = p_box.columns(4)
+        for i in range(len(questions)):
+            is_rev = i in st.session_state.marked_review
+            is_ans = i in st.session_state.user_answers
+            label = f"🟣 {i+1}" if is_rev else (f"🟢 {i+1}" if is_ans else f"⚪ {i+1}")
+            if p_cols[i % 4].button(label, key=f"pal_{test_slug}_{i}", use_container_width=True):
+                st.session_state.current_q = i
+                st.rerun()
 
-        if st.button("✅ Submit Mock Test & View Solutions", type="primary", key="btn_submit_cbt"):
-            score = sum(4 if user_answers.get(i) == q.get("correct_option_index") else (-1 if i in user_answers else 0) for i, q in enumerate(questions))
-            st.success(f"🎉 Submitted! Your Score: **{score} / {len(questions)*4}**")
-            for idx, q in enumerate(questions):
-                st.markdown(f"**Q{idx+1} Solution:** {q.get('step_by_step_solution', '')}")
-                if idx in user_answers and user_answers[idx] != q.get("correct_option_index"):
-                    lab_3d.render_wrong_answer_and_practice(q, user_answers[idx], api_key, selected_language, key_prefix=f"cbt_{idx}")
+        p_box.divider()
+        if p_box.button("🏁 Final Submit Entire Exam", type="primary", use_container_width=True):
+            st.session_state.submitted = True
+            st.rerun()
+        return
+    total_s = math_s = phys_s = chem_s = attempted = correct_cnt = 0
+    for idx, q in enumerate(questions):
+        u_ans = st.session_state.user_answers.get(idx, -1)
+        c_ans = q["correct_option_index"]
+        if u_ans != -1:
+            attempted += 1
+            pts = 4 if u_ans == c_ans else -1
+            if pts == 4:
+                correct_cnt += 1
+            total_s += pts
+            subj = q["subject"].lower()
+            if subj.startswith("math"):
+                math_s += pts
+            elif subj.startswith("phys"):
+                phys_s += pts
+            else:
+                chem_s += pts
+
+    max_s = len(questions) * 4
+    accuracy = round((correct_cnt / attempted * 100), 2) if attempted > 0 else 0.0
+
+    if not st.session_state.get("saved_to_db", False):
+        inserted = db.save_student_result(display_name, auto_student_id, ref_code, selected_test, exam_level, total_s, max_s, math_s, phys_s, chem_s, accuracy)
+        st.session_state.saved_to_db = True
+        if inserted:
+            st.success(f"🎉 Official Score Recorded for **{display_name}**: **{total_s}/{max_s}** | Accuracy: **{accuracy}%**")
+
+    m1, m2, m3, m4, m5 = st.columns(5)
+    m1.metric("Total Score", f"{total_s} / {max_s}")
+    m2.metric("Physics", phys_s)
+    m3.metric("Chemistry", chem_s)
+    m4.metric("Mathematics", math_s)
+    m5.metric("Accuracy", f"{accuracy}%")
+
+    scorecard_bytes = ef.generate_scorecard_png(
+        display_name, str(selected_test), str(exam_level), total_s, max_s, phys_s, chem_s, math_s, accuracy
+    )
+    st.download_button(
+        label="🏅 Download Official PRAHAR Scorecard (PNG — Share on Telegram/WhatsApp)",
+        data=scorecard_bytes,
+        file_name=f"PRAHAR_Scorecard_{test_slug}.png",
+        mime="image/png",
+        type="primary"
+    )
+
+    st.divider()
+    ef.render_weak_topic_diagnostic(questions, st.session_state.user_answers, api_key, selected_language)
+
+    st.divider()
+    st.subheader("👨‍🏫 Mission JEET Bilingual Solution Sheets & Video Explanations")
+
+    vid_lang = st.selectbox(
+        "🌐 Choose Solution Language or Indian Sign Language (ISL) for Deaf Students:",
+        list(VOICE_MAP.keys()),
+        index=list(VOICE_MAP.keys()).index(selected_language),
+        key="post_test_lang"
+    )
+    lang_slug = re.sub(r"[^a-zA-Z0-9]", "", vid_lang)[:10]
+
+    for idx, q in enumerate(questions):
+        u_ans = st.session_state.user_answers.get(idx, -1)
+        c_ans = q["correct_option_index"]
+        badge = "✅ Correct (+4)" if u_ans == c_ans else ("⚪ Unattempted (0)" if u_ans == -1 else "❌ Incorrect (-1)")
+
+        exp = st.expander(f"Q{idx+1} [{q['subject']} | {q['source_tag']}] — {badge}", expanded=True)
+        exp.write(f"**Question:** {q['question_text']}")
+        exp.write(f"**Your Choice:** {q['options'][u_ans] if u_ans != -1 else 'Not Attempted'}")
+        exp.write(f"**Correct Answer:** {q['options'][c_ans]}")
+
+        concept_note = q.get("faculty_concept_note", "Review the core conservation laws and boundary conditions before substituting values.")
+        exp.info(f"👨‍🏫 **Mission JEET Faculty Concept & Trap Alert:** {concept_note}")
+
+        if "English" not in vid_lang or "Hinglish" in vid_lang:
+            hw_en, hw_reg = exp.columns(2)
+            sheet_en = ui_tabs.render_handwritten_sheet(q["step_by_step_solution"], idx + 1, "English (Indian)", api_key)
+            hw_en.image(sheet_en, caption="✍️ Solution Sheet (English)", use_container_width=True)
+            sheet_reg = ui_tabs.render_handwritten_sheet(q["step_by_step_solution"], idx + 1, vid_lang, api_key)
+            if sheet_reg is not None:
+                hw_reg.image(sheet_reg, caption=f"✍️ Solution Sheet ({vid_lang})", use_container_width=True)
+            else:
+                hw_reg.info("Solution sheet rendered in text mode below.")
+        else:
+            sheet_en = ui_tabs.render_handwritten_sheet(q["step_by_step_solution"], idx + 1, "English (Indian)", api_key)
+            exp.image(sheet_en, caption="✍️ Mission JEET Handwritten Solution Sheet (English)", use_container_width=True)
+
+        tutor_choice = exp.radio(
+            f"Choose Video Explanation Mode (Q{idx+1}):",
+            ["🤖 By AI MJ Tutor", "👨‍🏫 By MJ Tutor"],
+            horizontal=True,
+            key=f"mode_{test_slug}_{idx}"
+        )
+
+        if tutor_choice == "🤖 By AI MJ Tutor":
+            cached_vid = f"pre_rendered_videos/{test_slug}_q{idx+1}_{lang_slug}.mp4"
+            if os.path.exists(cached_vid):
+                exp.video(cached_vid)
+            elif exp.button(f"🎬 Play AI Concept + Solution ({vid_lang}) — Q{idx+1}", key=f"vid_{test_slug}_{idx}_{lang_slug}"):
+                with exp:
+                    ui_tabs.render_video_section(q, idx, api_key, test_slug, vid_lang)
+        else:
+            faculty_clip_path = os.path.join("faculty_videos", test_slug, f"q{idx+1}.mp4")
+            if os.path.exists(faculty_clip_path):
+                exp.video(faculty_clip_path)
+                exp.caption("👨‍🏫 Official Mission JEET Faculty Video Explanation")
+            else:
+                exp.info("👨‍🏫 Mission JEET Faculty video for this question will be uploaded soon. Switch to **🤖 By AI MJ Tutor** above for instant Concept + Solution clarity!")
+
+
+with st.popover("💬 Ask Doubt"):
+    st.markdown("### 💬 Instant JEE Doubt Solver")
+    ef.render_doubt_portal_core(api_key, st.session_state.guest_uid, selected_language, key_prefix="floatpop")
+
+
+st.title("⚔️ PRAHAR TEST SERIES | All-India JEE CBT & Mission JEET AI Engine")
+st.caption("Free Zero-Signup JEE Portal • Bilingual Solutions • Woman ISL Interpreter • AI Doubt Portal")
+
 theme.inject_prahar_motion_theme()
 render_floating_jee_countdown()
 
@@ -302,7 +480,7 @@ tab_test, tab_pred, tab_3d, tab_formulas, tab_doubt, tab_planner, tab_rank, tab_
     "🤖 Doubt Portal (10/Day + Vault)",
     "📅 2027 Test Calendar",
     "🏆 All-India Rank Leaderboard",
-    "🔒 Faculty / Admin Studio",
+    "🔒 Faculty / Admin Studio"
 ])
 
 with tab_test:
@@ -318,7 +496,7 @@ with tab_formulas:
     ef.render_formula_flashcards_tab(api_key, selected_language)
 
 with tab_doubt:
-    if render_bot_shield_check():
+    if render_bot_shield_check("doubt"):
         ef.render_doubt_portal_tab(api_key, st.session_state.guest_uid, selected_language)
 
 with tab_planner:
