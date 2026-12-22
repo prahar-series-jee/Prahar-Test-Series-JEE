@@ -9,3 +9,6 @@ pydantic
 pillow
 pandas
 libsql-experimental
+streamlit
+google-genai
+pillow
