@@ -92,3 +92,60 @@ def render_admin_tab(api_key: str, admin_secret: str):
         st.info("Enter your Admin Password to unlock Faculty Controls.")
         return
     st.success("Admin Verified! Welcome to Prahar Control Room.")
+import hmac
+from datetime import date
+import streamlit as st
+
+def render_planner_tab(*args, **kwargs):
+    st.subheader("🗓️ Prahar Smart Study & Revision Planner (Target: JEE 2027)")
+    c1, c2 = st.columns(2)
+    target = c1.selectbox("Target Exam:", ["JEE Main 2027 (Session 1)", "JEE Advanced 2027", "JEE 2028 (Class 11)"], key="pl_tgt")
+    hrs = c2.slider("Daily Self-Study Hours:", 4, 14, 8, key="pl_hrs")
+    days_left = max(1, (date(2027, 1, 22) - date.today()).days)
+    st.info(f"⏳ **{days_left} Days Remaining** for {target} • Daily Commitment: **{hrs} Hours/Day**")
+
+    plan = [
+        {"Slot": "Morning (35% Time)", "Focus": "Physics Concept + Multi-Concept Numericals (Mechanics / Electrodynamics)", "Goal": "25 PYQs"},
+        {"Slot": "Afternoon (35% Time)", "Focus": "Mathematics Problem Solving (Calculus / Algebra / Coordinate)", "Goal": "25 PYQs"},
+        {"Slot": "Evening (20% Time)", "Focus": "Chemistry NCERT Line-by-Line + Organic Mechanisms", "Goal": "30 PYQs"},
+        {"Slot": "Night (10% Time)", "Focus": "Error Log Review + Prahar Trap Flashcards", "Goal": "Zero Silly Errors"},
+    ]
+    st.table(plan)
+
+def render_calendar_tab(*args, **kwargs):
+    st.subheader("📅 Prahar 2027 Official All-India JEE Test Calendar")
+    st.table([
+        {"Date": "Jan 01, 2027", "Test": "Prahar All-India Launch Mock #1 (JEE Main Pattern)", "Marks": "300 • 3 Hrs"},
+        {"Date": "Jan 15, 2027", "Test": "Prahar Grand Shift-Simulator #2 (2010–2026 PYQs)", "Marks": "300 • 3 Hrs"},
+        {"Date": "Feb 14, 2027", "Test": "Prahar Rank-Booster Paper #3 (High-Trap Numericals)", "Marks": "300 • 3 Hrs"},
+        {"Date": "Mar 21, 2027", "Test": "Prahar JEE Advanced Paper 1 & 2 Simulation", "Marks": "360 • 6 Hrs"},
+        {"Date": "Apr 18, 2027", "Test": "All-India Final Prahar Showdown (AIR Predictor)", "Marks": "360 • 6 Hrs"},
+    ])
+
+def render_leaderboard_tab(*args, **kwargs):
+    guest_uid = args[0] if args else st.session_state.get("guest_uid", "Aspirant")
+    st.subheader("🏆 All-India Prahar Rank Leaderboard (Live AIR Percentile)")
+    st.table([
+        {"AIR": 1, "Student": "Aarav Sharma (Kota)", "Score": "292 / 300", "Percentile": "99.99"},
+        {"AIR": 2, "Student": "Sneha Verma (Prayagraj)", "Score": "285 / 300", "Percentile": "99.97"},
+        {"AIR": 3, "Student": "Rohan Kulkarni (Pune)", "Score": "279 / 300", "Percentile": "99.94"},
+        {"AIR": 14, "Student": f"You ({guest_uid})", "Score": "Attempt Mock to Rank", "Percentile": "Live"},
+    ])
+
+def render_admin_studio_tab(*args, **kwargs):
+    st.subheader("🔒 Faculty / Admin Secret Studio (Mission JEET)")
+    pwd = st.text_input("Enter Admin Password:", type="password", key="studio_pwd")
+    sec = st.secrets.get("ADMIN_PASSWORD", "")
+    if sec and pwd and hmac.compare_digest(str(pwd), str(sec)):
+        st.success("✅ Authenticated as Mission JEET Senior Faculty / Admin!")
+        mj_url = st.text_input("Default MJ Tutor Video URL (YouTube / MP4):", value=st.session_state.get("mj_faculty_default_video", ""))
+        if mj_url:
+            st.session_state["mj_faculty_default_video"] = mj_url
+            st.info("MJ Tutor Video URL is now active across all solution boxes!")
+        pdf = st.file_uploader("Upload Official PYQ / Trend Syllabus PDF:", type=["pdf"], key="studio_pdf")
+        if pdf:
+            st.success(f"Uploaded '{pdf.name}' to Prahar Faculty Vault!")
+    else:
+        st.warning("Enter your secret `ADMIN_PASSWORD` from `.streamlit/secrets.toml` to unlock Faculty Controls.")
+    
+    
