@@ -1,4 +1,4 @@
-import os
+﻿import os
 import json
 import sqlite3
 import pandas as pd
@@ -281,4 +281,3 @@ def unlock_doubt_vault_today(user_key: str):
     c.execute("UPDATE doubt_usage SET vault_unlocked = 1 WHERE user_key = ? AND usage_date = ?", (clean_key, today_str))
     conn.commit()
     conn.close()
-

@@ -1,4 +1,4 @@
-streamlit
+﻿streamlit
 google-genai
 edge-tts
 moviepy
@@ -8,7 +8,4 @@ pypdf
 pydantic
 pillow
 pandas
-streamlit
-google-genai
-pillow
-pandas
+libsql-experimental

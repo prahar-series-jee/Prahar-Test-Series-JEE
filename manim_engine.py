@@ -1,4 +1,4 @@
-import os
+﻿import os
 import re
 import json
 import time
@@ -197,3 +197,73 @@ def generate_manim_video(client, question_data: dict, q_num: int, language_choic
             return os.path.abspath(real_isl)
     lang_slug = re.sub(r"[^a-zA-Z0-9]", "", language_choice)[:10]
     file_tag = f"q{q_num}_{lang_slug}"
+
+
+def draw_faculty_panel(img: Image.Image, draw: ImageDraw.Draw, frame_idx: int, is_isl: bool, active_word: str):
+    if is_isl:
+        draw_woman_isl(img, draw, frame_idx, active_word)
+        return
+    draw.rectangle((602, 58, 838, 425), fill=(18, 26, 48), outline=(212, 175, 55), width=2)
+    draw.text((628, 66), "MISSION JEET FACULTY", fill=(212, 175, 55))
+    if os.path.exists("faculty_standing.png"):
+        sp = Image.open("faculty_standing.png").convert("RGBA")
+        sp.thumbnail((210, 310))
+        img.paste(sp, (615 + (210 - sp.width) // 2, 415 - sp.height), sp)
+    else:
+        cx = 720
+        draw.rectangle((cx - 24, 315, cx - 4, 408), fill=(15, 23, 42))
+        draw.rectangle((cx + 4, 315, cx + 24, 408), fill=(15, 23, 42))
+        draw.polygon([(cx - 42, 185), (cx + 42, 185), (cx + 34, 318), (cx - 34, 318)], fill=(30, 58, 138), outline=(212, 175, 55))
+        draw.ellipse((cx - 28, 112, cx + 28, 174), fill=(241, 194, 125), outline=(212, 175, 55), width=2)
+
+
+def generate_manim_video(client, question_data: dict, q_num: int, language_choice: str = "English (Indian)", test_slug: str = "") -> str:
+    cleanup_old_temp_files()
+    os.makedirs("manim_temp", exist_ok=True)
+    is_isl = "ISL" in language_choice
+    if is_isl and test_slug:
+        real_isl = os.path.join("isl_videos", test_slug, f"q{q_num}.mp4")
+        if os.path.exists(real_isl):
+            return os.path.abspath(real_isl)
+    lang_slug = re.sub(r"[^a-zA-Z0-9]", "", language_choice)[:10]
+    file_tag = f"q{q_num}_{lang_slug}"
+    plan = generate_localized_teaching_plan(client, question_data, language_choice)
+    c_title = plan.get("concept_title", "Core JEE Concept")
+    c_text = plan.get("concept_teaching", "")
+    steps = plan.get("solution_steps", question_data.get("step_by_step_solution", []))
+    narration = f"{c_text} Now let us solve the question. " + " ".join(steps)
+    audio_path = create_voiceover_audio(narration, file_tag, language_choice, q_num=q_num)
+    total_dur = get_audio_duration_sec(audio_path, len(narration.split()))
+    slides_data = [("PART 1: CONCEPT CLARITY", f"{c_title}\n\n{c_text}")]
+    for idx, s in enumerate(steps, 1):
+        slides_data.append((f"PART 2: SOLUTION STEP {idx} OF {len(steps)}", f"Step {idx}: {s}"))
+    phases = 12 if is_isl else 1
+    fps = "12" if is_isl else "6"
+    sub_dur = round(total_dur / (len(slides_data) * phases), 3)
+    concat_txt = os.path.abspath(f"manim_temp/concat_{file_tag}.txt")
+    slide_paths = []
+    gf = 0
+    for i, (label, body) in enumerate(slides_data):
+        kws = [w for w in re.findall(r"[A-Za-z0-9]+", body) if len(w) >= 3] or ["CONCEPT"]
+        for p in range(phases):
+            img = Image.new("RGB", (854, 480), color=(11, 19, 43))
+            d = ImageDraw.Draw(img)
+            d.rectangle((12, 12, 842, 468), outline=(212, 175, 55), width=3)
+            d.text((32, 24), f"PRAHAR TEST SERIES  |  Q{q_num}  |  {label}", fill=(212, 175, 55))
+            d.line((24, 50, 830, 50), fill=(212, 175, 55), width=1)
+            d.rectangle((24, 58, 592, 425), fill=(20, 29, 54), outline=(59, 130, 246), width=1)
+            d.text((42, 78), textwrap.fill(body, width=54), fill=(255, 255, 255))
+            d.text((32, 438), f"Mode: {language_choice}  •  Mission JEET Faculty", fill=(148, 163, 184))
+            draw_faculty_panel(img, d, gf, is_isl, kws[(p // 2) % len(kws)])
+            gf += 1
+            sp = os.path.abspath(f"manim_temp/slide_{file_tag}_{i}_{p}.png")
+            img.save(sp)
+            slide_paths.append(sp)
+    with open(concat_txt, "w", encoding="utf-8") as f:
+        for sp in slide_paths:
+            f.write(f"file '{sp.replace(chr(92), '/')}'\nduration {sub_dur}\n")
+        f.write(f"file '{slide_paths[-1].replace(chr(92), '/')}'\n")
+    final_vid = os.path.abspath(f"manim_temp/final_{file_tag}.mp4")
+    ffmpeg_bin = __import__("imageio_ffmpeg").get_ffmpeg_exe()
+    subprocess.run([ffmpeg_bin, "-y", "-f", "concat", "-safe", "0", "-i", concat_txt, "-i", os.path.abspath(audio_path), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-r", fps, "-c:a", "aac", "-shortest", final_vid], capture_output=True)
+    return final_vid
